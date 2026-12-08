@@ -1,0 +1,12 @@
+{
+  "name": "priority-delivery",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --dir apps/admin-web dev",
+    "check": "pnpm --dir apps/admin-web check"
+  },
+  "devDependencies": {
+    "prettier": "3.6.0"
+  }
+}

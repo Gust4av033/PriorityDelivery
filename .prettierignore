@@ -1,0 +1,8 @@
+.tools
+.local
+pnpm-lock.yaml
+**/bin
+**/obj
+**/dist
+**/node_modules
+**/TestResults

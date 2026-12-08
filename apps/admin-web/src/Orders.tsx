@@ -1,0 +1,733 @@
+import { useState } from 'react';
+import { api, date, localInput, money, utc } from './api';
+import {
+  Badge,
+  Check,
+  Empty,
+  ErrorBox,
+  Field,
+  Form,
+  Loading,
+  Modal,
+  Table,
+  check,
+  num,
+  useData,
+  val,
+} from './components';
+import { type PageProps } from './Management';
+import {
+  modes,
+  statuses,
+  type Courier,
+  type Customer,
+  type Detail,
+  type Mode,
+  type Order,
+  type Status,
+  type Tariff,
+} from './types';
+
+export function Orders(props: PageProps) {
+  const { revision, refresh, canOperate } = props;
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<string>();
+  const [create, setCreate] = useState(false);
+  const query = new URLSearchParams({ q, page: String(page) });
+  if (status) query.set('status', status);
+  const { data, error, loading } = useData<{ items: Order[]; total: number }>(`/orders?${query}`, revision);
+  if (selected) return <OrderDetail id={selected} onBack={() => setSelected(undefined)} {...props} />;
+  return (
+    <>
+      <div className="section-toolbar">
+        <div className="filters">
+          <input
+            className="search"
+            aria-label="Buscar pedidos"
+            placeholder="Buscar pedido, cliente o destinatario…"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+          />
+          <select
+            aria-label="Filtrar por estado"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Todos los estados</option>
+            {Object.entries(statuses).map(([v, t]) => (
+              <option value={v} key={v}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        {canOperate && (
+          <button className="primary" onClick={() => setCreate(true)}>
+            + Nueva solicitud
+          </button>
+        )}
+      </div>
+      <ErrorBox message={error} />
+      <section className="panel">
+        {loading && !data ? (
+          <Loading />
+        ) : data?.items.length ? (
+          <Table
+            headers={[
+              'Pedido',
+              'Cliente / destinatario',
+              'Modalidad',
+              'Estado',
+              'Total aceptado',
+              'Recibido',
+              '',
+            ]}
+          >
+            {data.items.map((o) => (
+              <tr key={o.id}>
+                <td className="mono">
+                  <button className="text-button" onClick={() => setSelected(o.id)}>
+                    {o.reference}
+                  </button>
+                </td>
+                <td>
+                  <strong>{o.customerName}</strong>
+                  <small>{o.recipientName}</small>
+                </td>
+                <td>{modes[o.mode]}</td>
+                <td>
+                  <Badge status={o.status} />
+                </td>
+                <td>{money(o.acceptedTotal)}</td>
+                <td>{date(o.createdAt)}</td>
+                <td>
+                  <button aria-label={`Abrir ${o.reference}`} onClick={() => setSelected(o.id)}>
+                    ↗
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <Empty>No hay pedidos que coincidan con esta consulta.</Empty>
+        )}
+        <div className="pagination">
+          <span>
+            {data?.total ?? 0} pedidos · Página {page}
+          </span>
+          <div>
+            <button disabled={page === 1} onClick={() => setPage((x) => x - 1)}>
+              Anterior
+            </button>
+            <button disabled={page * 50 >= (data?.total ?? 0)} onClick={() => setPage((x) => x + 1)}>
+              Siguiente
+            </button>
+          </div>
+        </div>
+      </section>
+      {create && (
+        <Modal title="Nueva solicitud" onClose={() => setCreate(false)}>
+          <OrderForm
+            revision={revision}
+            onDone={(id) => {
+              setCreate(false);
+              refresh();
+              setSelected(id);
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  );
+}
+function OrderForm({
+  order,
+  revision,
+  onDone,
+}: {
+  order?: Order;
+  revision: number;
+  onDone: (id: string) => void;
+}) {
+  const customers = useData<Customer[]>('/customers', revision);
+  return (
+    <>
+      <ErrorBox message={customers.error} />
+      <Form
+        label={order ? 'Guardar solicitud' : 'Crear solicitud'}
+        onSubmit={async (f, key) => {
+          const result = await api<Order>(
+            `/orders${order ? `/${order.id}` : ''}`,
+            {
+              customerId: val(f, 'customerId'),
+              recipientName: val(f, 'recipientName'),
+              recipientPhone: val(f, 'recipientPhone'),
+              pickupAddress: val(f, 'pickupAddress'),
+              deliveryAddress: val(f, 'deliveryAddress'),
+              pickupLat: num(f, 'pickupLat'),
+              pickupLng: num(f, 'pickupLng'),
+              deliveryLat: num(f, 'deliveryLat'),
+              deliveryLng: num(f, 'deliveryLng'),
+              mode: val(f, 'mode'),
+              version: order?.version ?? 0,
+              cargo: {
+                description: val(f, 'description'),
+                size: val(f, 'size'),
+                weightKg: num(f, 'weightKg'),
+                lengthCm: num(f, 'lengthCm'),
+                widthCm: num(f, 'widthCm'),
+                heightCm: num(f, 'heightCm'),
+                declaredValue: num(f, 'declaredValue'),
+                exteriorCondition: val(f, 'exteriorCondition'),
+                seal: val(f, 'seal') || null,
+              },
+            },
+            order ? 'PUT' : 'POST',
+            key,
+          );
+          onDone(result.id);
+        }}
+      >
+        <div className="form-grid">
+          <Field label="Cliente remitente">
+            <select name="customerId" required defaultValue={order?.customerId ?? ''}>
+              <option value="">Seleccionar cliente…</option>
+              {customers.data
+                ?.filter((c) => c.active)
+                .map((c) => (
+                  <option value={c.id} key={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="Modalidad">
+            <select name="mode" defaultValue={order?.mode ?? 'Standard'}>
+              {Object.entries(modes).map(([v, t]) => (
+                <option value={v} key={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Nombre del destinatario">
+            <input name="recipientName" maxLength={160} required defaultValue={order?.recipientName} />
+          </Field>
+          <Field label="Teléfono del destinatario">
+            <input
+              type="tel"
+              name="recipientPhone"
+              maxLength={40}
+              required
+              defaultValue={order?.recipientPhone}
+            />
+          </Field>
+        </div>
+        <h3>Recolección y entrega</h3>
+        <div className="form-grid">
+          <Field label="Dirección de recolección">
+            <input name="pickupAddress" maxLength={1000} required defaultValue={order?.pickupAddress} />
+          </Field>
+          <Field label="Dirección de entrega">
+            <input name="deliveryAddress" maxLength={1000} required defaultValue={order?.deliveryAddress} />
+          </Field>
+          {[
+            ['pickupLat', 'Latitud recolección', -90, 90],
+            ['pickupLng', 'Longitud recolección', -180, 180],
+            ['deliveryLat', 'Latitud entrega', -90, 90],
+            ['deliveryLng', 'Longitud entrega', -180, 180],
+          ].map(([name, label, min, max]) => (
+            <Field key={String(name)} label={String(label)}>
+              <input
+                type="number"
+                step="any"
+                min={min}
+                max={max}
+                name={String(name)}
+                required
+                defaultValue={order?.[name as 'pickupLat']}
+              />
+            </Field>
+          ))}
+        </div>
+        <h3>Mercancía declarada</h3>
+        <Field label="Contenido">
+          <input name="description" required maxLength={1000} defaultValue={order?.cargo.description} />
+        </Field>
+        <div className="form-grid">
+          <Field label="Tamaño">
+            <select name="size" defaultValue={order?.cargo.size ?? 'Small'}>
+              <option value="Small">Pequeño</option>
+              <option value="Medium">Mediano</option>
+              <option value="Large">Grande</option>
+            </select>
+          </Field>
+          {[
+            ['weightKg', 'Peso (kg)'],
+            ['lengthCm', 'Largo (cm)'],
+            ['widthCm', 'Ancho (cm)'],
+            ['heightCm', 'Alto (cm)'],
+            ['declaredValue', 'Valor declarado USD'],
+          ].map(([name, label]) => (
+            <Field key={name} label={label}>
+              <input
+                name={name}
+                type="number"
+                step="0.01"
+                min={name === 'declaredValue' ? '0' : '0.01'}
+                required
+                defaultValue={order?.cargo[name as 'weightKg']}
+              />
+            </Field>
+          ))}
+          <Field label="Estado exterior">
+            <input
+              name="exteriorCondition"
+              required
+              maxLength={1000}
+              defaultValue={order?.cargo.exteriorCondition}
+            />
+          </Field>
+          <Field label="Precinto (opcional)">
+            <input name="seal" defaultValue={order?.cargo.seal ?? ''} />
+          </Field>
+        </div>
+        <p className="fine">
+          La solicitud no reserva capacidad. Peso, dimensiones y valor están sujetos a límites provisionales.
+        </p>
+      </Form>
+    </>
+  );
+}
+const nextStates: Partial<Record<Status, Status[]>> = {
+  Requested: ['Cancelled'],
+  Quoted: ['PendingConfirmation', 'Cancelled'],
+  PendingConfirmation: ['Scheduled', 'Cancelled'],
+  Scheduled: ['Cancelled'],
+  Confirmed: ['ToPickup', 'Incident', 'Cancelled'],
+  ToPickup: ['AtPickup', 'Incident', 'Cancelled'],
+  AtPickup: ['Collected', 'Incident', 'Cancelled'],
+  Collected: ['InTransit', 'Incident', 'Returning'],
+  InTransit: ['AtDelivery', 'Incident', 'Returning'],
+  AtDelivery: ['Delivered', 'Incident', 'Returning'],
+  Returning: ['Returned', 'Incident'],
+};
+function OrderDetail({
+  id,
+  onBack,
+  revision,
+  refresh,
+  canOperate,
+}: PageProps & { id: string; onBack: () => void }) {
+  const { data: d, error, loading } = useData<Detail>(`/orders/${id}`, revision);
+  const tariffs = useData<Tariff[]>('/tariffs', revision);
+  const couriers = useData<Courier[]>('/couriers', revision);
+  const [editing, setEditing] = useState(false);
+  if (!d)
+    return (
+      <>
+        <button onClick={onBack}>← Volver a pedidos</button>
+        <ErrorBox message={error} />
+        {loading && <Loading />}
+      </>
+    );
+  const o = d.order;
+  const quote = d.quotes.find((q) => q.id === (o.acceptedQuoteId ?? o.currentQuoteId));
+  const terminal = ['Delivered', 'Returned', 'Cancelled'].includes(o.status);
+  const incidentFrom = [...d.history].reverse().find((h) => h.to === 'Incident')?.from;
+  const incidentCustody =
+    incidentFrom && ['Collected', 'InTransit', 'AtDelivery', 'Returning'].includes(incidentFrom);
+  const next =
+    o.status === 'Incident'
+      ? [
+          ...new Set<Status>([
+            ...(incidentFrom ? [incidentFrom] : []),
+            incidentCustody ? 'Returning' : 'Cancelled',
+          ]),
+        ]
+      : (nextStates[o.status] ?? []);
+  return (
+    <>
+      <div className="section-toolbar">
+        <button onClick={onBack}>← Pedidos</button>
+        <span className="mono">
+          {o.reference} · versión {o.version}
+        </span>
+        <Badge status={o.status} />
+      </div>
+      <ErrorBox message={error} />
+      <div className="detail-grid">
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>Información del servicio</h2>
+            {canOperate && o.status === 'Requested' && (
+              <button onClick={() => setEditing(true)}>Editar</button>
+            )}
+          </div>
+          <dl>
+            <dt>Cliente</dt>
+            <dd>{o.customerName}</dd>
+            <dt>Destinatario</dt>
+            <dd>
+              {o.recipientName} · {o.recipientPhone}
+            </dd>
+            <dt>Recolección</dt>
+            <dd>{o.pickupAddress}</dd>
+            <dt>Entrega</dt>
+            <dd>{o.deliveryAddress}</dd>
+            <dt>Modalidad</dt>
+            <dd>{modes[o.mode]}</dd>
+            <dt>Mercancía</dt>
+            <dd>
+              {o.cargo.description} · {o.cargo.weightKg} kg · {money(o.cargo.declaredValue)} declarados
+            </dd>
+            <dt>Dimensiones</dt>
+            <dd>
+              {o.cargo.lengthCm} × {o.cargo.widthCm} × {o.cargo.heightCm} cm
+            </dd>
+            <dt>Estado exterior / precinto</dt>
+            <dd>
+              {o.cargo.exteriorCondition} / {o.cargo.seal ?? 'Sin precinto'}
+            </dd>
+            <dt>Repartidor</dt>
+            <dd>{o.courierName ?? 'Sin asignar'}</dd>
+            <dt>Inicio previsto</dt>
+            <dd>{date(o.serviceAt)}</dd>
+            <dt>Reserva hasta</dt>
+            <dd>{date(o.reservationEnd)}</dd>
+          </dl>
+        </section>
+        <section className="panel">
+          <h2>Precio y compromiso</h2>
+          <div className="total-price">
+            {money(o.acceptedTotal ?? quote?.total)}
+            <span>{o.acceptedQuoteId ? 'Precio aceptado' : 'Cotización sin aceptar'}</span>
+          </div>
+          {quote && (
+            <>
+              <dl>
+                {quote.price.lines
+                  .filter((l) => l.amount !== 0)
+                  .map((l) => (
+                    <div className="price-line" key={l.code}>
+                      <dt>
+                        {{
+                          base: 'Base',
+                          delivery: 'Entrega adicional',
+                          pickup: 'Recolección adicional',
+                          wait: 'Espera',
+                          package: 'Tamaño',
+                          return: 'Retorno',
+                          holiday: 'Festivo',
+                          night: 'Nocturno',
+                        }[l.code] ?? l.code}
+                      </dt>
+                      <dd>{money(l.amount)}</dd>
+                    </div>
+                  ))}
+                <dt>Impuesto</dt>
+                <dd>{money(quote.price.tax)}</dd>
+                <dt>Validez de cotización</dt>
+                <dd>{date(quote.expiresAt)}</dd>
+              </dl>
+            </>
+          )}
+          <div className="divider" />
+          <dl>
+            <dt>ETA original</dt>
+            <dd>{date(o.originalEta)}</dd>
+            <dt>ETA actualizado</dt>
+            <dd>{date(o.updatedEta)}</dd>
+            <dt>Ventana de recolección</dt>
+            <dd>
+              {date(o.pickupWindowStart)} — {date(o.pickupWindowEnd)}
+            </dd>
+            <dt>Ventana de entrega</dt>
+            <dd>
+              {date(o.deliveryWindowStart)} — {date(o.deliveryWindowEnd)}
+            </dd>
+          </dl>
+          {o.acceptedBy && (
+            <p className="fine">
+              Aceptación registrada a nombre de {o.acceptedBy}. Borrador operativo; pendiente de validación
+              jurídica.
+            </p>
+          )}
+        </section>
+      </div>
+      {canOperate && !terminal && (
+        <div className="detail-grid">
+          {!o.acceptedQuoteId && (
+            <section className="panel">
+              <h2>{quote ? 'Nueva cotización' : 'Cotizar solicitud'}</h2>
+              <p className="fine">
+                Introduce distancias y tiempo consultados por el operador. No hay navegación automática
+                conectada.
+              </p>
+              <ErrorBox message={tariffs.error} />
+              <Form
+                key={`quote-${o.version}`}
+                label="Calcular y guardar cotización"
+                onDone={refresh}
+                onSubmit={(f, key) =>
+                  api(
+                    `/orders/${id}/quotes`,
+                    {
+                      version: o.version,
+                      tariffVersionId: val(f, 'tariffVersionId'),
+                      inputs: {
+                        deliveryKm: num(f, 'deliveryKm'),
+                        pickupKm: num(f, 'pickupKm'),
+                        waitMinutes: num(f, 'waitMinutes'),
+                        returnKm: num(f, 'returnKm'),
+                        interdepartmental: check(f, 'interdepartmental'),
+                        holiday: check(f, 'holiday'),
+                        serviceAt: utc(val(f, 'serviceAt')),
+                        navigationMinutes: num(f, 'navigationMinutes'),
+                      },
+                    },
+                    'POST',
+                    key,
+                  )
+                }
+              >
+                <Field label="Tarifa vigente">
+                  <select name="tariffVersionId" required>
+                    {tariffs.data?.slice(0, 1).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="form-grid">
+                  {[
+                    ['deliveryKm', 'Km de entrega'],
+                    ['pickupKm', 'Km hasta recolección'],
+                    ['waitMinutes', 'Espera prevista (min)'],
+                    ['returnKm', 'Km de retorno imputable'],
+                    ['navigationMinutes', 'Navegación hasta entrega (min)'],
+                  ].map(([name, label]) => (
+                    <Field key={name} label={label}>
+                      <input
+                        name={name}
+                        type="number"
+                        min={name === 'navigationMinutes' ? 1 : 0}
+                        step={name.includes('Minutes') ? 1 : 0.01}
+                        required
+                        defaultValue={
+                          quote?.inputs[name as 'deliveryKm'] ??
+                          (name === 'waitMinutes' || name === 'returnKm' ? 0 : undefined)
+                        }
+                      />
+                    </Field>
+                  ))}
+                  <Field label="Inicio previsto · El Salvador">
+                    <input
+                      name="serviceAt"
+                      type="datetime-local"
+                      required
+                      defaultValue={localInput(new Date(Date.now() + 15 * 60000).toISOString())}
+                    />
+                  </Field>
+                </div>
+                <Check name="interdepartmental" label="Viaje interdepartamental" />
+                <Check name="holiday" label="Día festivo" />
+              </Form>
+            </section>
+          )}
+          <section className="panel">
+            <h2>Acciones operativas</h2>
+            {next.length > 0 && (
+              <Form
+                key={`state-${o.version}`}
+                label="Registrar cambio de estado"
+                onDone={refresh}
+                onSubmit={(f, key) =>
+                  api(
+                    `/orders/${id}/transition`,
+                    {
+                      version: o.version,
+                      status: val(f, 'status'),
+                      note: val(f, 'note'),
+                      lostRequest: check(f, 'lostRequest'),
+                    },
+                    'POST',
+                    key,
+                  )
+                }
+              >
+                <Field label="Siguiente estado">
+                  <select name="status">
+                    {next.map((s) => (
+                      <option key={s} value={s}>
+                        {statuses[s]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Motivo o constancia">
+                  <textarea
+                    name="note"
+                    maxLength={1000}
+                    required
+                    placeholder="Describe lo ocurrido y la constancia recibida…"
+                  />
+                </Field>
+                <Check
+                  name="lostRequest"
+                  label="Si cancela: solicitud perdida por disponibilidad o rechazo de cotización"
+                />
+              </Form>
+            )}
+            {quote && ['PendingConfirmation', 'Scheduled'].includes(o.status) && (
+              <>
+                <div className="divider" />
+                <h3>Confirmación y asignación manual</h3>
+                <ErrorBox message={couriers.error} />
+                <Form
+                  key={`confirm-${o.version}`}
+                  label="Confirmar y reservar capacidad"
+                  onDone={refresh}
+                  onSubmit={(f, key) =>
+                    api(
+                      `/orders/${id}/confirm`,
+                      {
+                        version: o.version,
+                        quoteId: quote.id,
+                        courierId: val(f, 'courierId'),
+                        reservationEnd: utc(val(f, 'reservationEnd')),
+                        availabilityConfirmed: check(f, 'availabilityConfirmed'),
+                        coverageConfirmed: check(f, 'coverageConfirmed'),
+                        routeCompatible: check(f, 'routeCompatible'),
+                        acceptedBy: val(f, 'acceptedBy'),
+                      },
+                      'POST',
+                      key,
+                    )
+                  }
+                >
+                  <Field label="Repartidor">
+                    <select name="courierId" required>
+                      <option value="">Seleccionar…</option>
+                      {couriers.data?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} · {c.status}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Reservar capacidad hasta · El Salvador">
+                    <input name="reservationEnd" type="datetime-local" required />
+                  </Field>
+                  <Field label="Persona que acepta precio y condiciones">
+                    <input name="acceptedBy" required maxLength={160} />
+                  </Field>
+                  <Check
+                    name="availabilityConfirmed"
+                    label="Disponibilidad verificada explícitamente"
+                    required={o.mode === 'Emergency'}
+                  />
+                  <Check
+                    name="coverageConfirmed"
+                    label="Cobertura condicionada autorizada manualmente"
+                    required={quote.manualCoverageRequired}
+                  />
+                  <Check
+                    name="routeCompatible"
+                    label="Ubicación, carga, seguridad, rentabilidad y compromisos revisados; ruta compatible"
+                    required
+                  />
+                  <p className="fine">
+                    Registro interno de aceptación. No constituye una firma electrónica validada. Las ventanas
+                    Estándar y Express se cuentan desde la confirmación.
+                  </p>
+                </Form>
+              </>
+            )}
+            {o.acceptedQuoteId && (
+              <>
+                <div className="divider" />
+                <h3>Actualizar ETA</h3>
+                <Form
+                  key={`eta-${o.version}`}
+                  label="Actualizar estimación"
+                  onDone={refresh}
+                  onSubmit={(f, key) =>
+                    api(
+                      `/orders/${id}/eta`,
+                      { version: o.version, eta: utc(val(f, 'eta')), reason: val(f, 'reason') },
+                      'POST',
+                      key,
+                    )
+                  }
+                >
+                  <Field label="Nuevo ETA · El Salvador">
+                    <input name="eta" type="datetime-local" required />
+                  </Field>
+                  <Field label="Motivo">
+                    <input name="reason" required maxLength={1000} />
+                  </Field>
+                  <p className="fine">La ventana contractual y el ETA original se conservan.</p>
+                </Form>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+      <section className="panel">
+        <h2>Historial del pedido</h2>
+        <ol className="timeline">
+          {d.history.map((h) => (
+            <li key={h.id}>
+              <span className="timeline-dot" />
+              <div>
+                <strong>{statuses[h.to]}</strong>
+                <p>{h.note}</p>
+                <small>
+                  {date(h.createdAt)} · {h.actor}
+                </small>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section className="panel">
+        <h2>Expediente de cotizaciones</h2>
+        {d.quotes.length ? (
+          d.quotes.map((q) => (
+            <details key={q.id}>
+              <summary>
+                {money(q.total)} · válida hasta {date(q.expiresAt)}
+                {q.id === o.acceptedQuoteId ? ' · Aceptada' : ''}
+              </summary>
+              <pre>{JSON.stringify(q.conditions, null, 2)}</pre>
+            </details>
+          ))
+        ) : (
+          <Empty>Sin cotizaciones registradas.</Empty>
+        )}
+      </section>
+      {editing && (
+        <Modal title="Editar solicitud" onClose={() => setEditing(false)}>
+          <OrderForm
+            order={o}
+            revision={revision}
+            onDone={() => {
+              setEditing(false);
+              refresh();
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  );
+}
