@@ -19,12 +19,13 @@ public record LedgerRequest(Guid? OrderId, string Kind, decimal Amount, string D
 public static class Views
 {
     public static object Customer(Customer x) => new { x.Id, x.Version, x.Name, x.Phone, x.Email, x.Address, x.Business, x.Active };
-    public static object Courier(Courier x) => new { x.Id, x.Version, x.Name, x.Phone, x.Status, x.CapacityKg, x.MaxConcurrentOrders, x.Restrictions };
+    public static object Courier(Courier x) => new { x.Id, x.Version, x.Name, x.Phone, x.Status, x.CapacityKg, x.MaxConcurrentOrders, x.Restrictions, x.VehicleId };
     public static object Zone(CoverageZone x) => new { x.Id, x.Version, x.Name, x.Level, Coordinates = x.Boundary.Coordinates.Select(c => new[] { c.X, c.Y }), Modes = Json.Read<ServiceMode[]>(x.ModesJson), x.StartHour, x.EndHour, x.Restrictions, x.Active };
     public static object Tariff(TariffVersion x) => new { x.Id, x.Name, x.CreatedAt, Rules = Json.Read<TariffRules>(x.RulesJson) };
     public static object Quote(Quote x) => new { x.Id, x.OrderId, x.TariffVersionId, x.CreatedAt, x.ExpiresAt, x.Total, x.ManualCoverageRequired, Inputs = Json.Read<PriceInput>(x.InputsJson), Price = Json.Read<PriceResult>(x.PriceJson), Conditions = Json.Read<object>(x.ConditionsJson) };
     public static object Order(DeliveryOrder x) => new
     {
+        x.VehicleId,
         x.Id,
         x.Reference,
         x.Version,

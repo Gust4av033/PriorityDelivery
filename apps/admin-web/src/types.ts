@@ -26,6 +26,7 @@ export interface Customer {
   active: boolean;
 }
 export interface Courier {
+  vehicleId?: string | null;
   id: string;
   version: number;
   name: string;
@@ -67,6 +68,7 @@ export interface Cargo {
   seal: string | null;
 }
 export interface Order {
+  vehicleId?: string | null;
   id: string;
   reference: string;
   version: number;

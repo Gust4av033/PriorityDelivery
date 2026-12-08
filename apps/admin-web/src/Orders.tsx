@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Custody } from './Custody';
 import { api, date, localInput, money, utc } from './api';
 import {
   Badge,
@@ -716,6 +717,7 @@ function OrderDetail({
           <Empty>Sin cotizaciones registradas.</Empty>
         )}
       </section>
+      <Custody order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
       {editing && (
         <Modal title="Editar solicitud" onClose={() => setEditing(false)}>
           <OrderForm

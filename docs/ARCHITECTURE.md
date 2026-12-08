@@ -29,11 +29,21 @@ Identity con hash de contraseña, roles Admin/Dispatcher/Reader, bloqueo tras 5 
 Anti-CSRF obligatorio en escrituras, incluido login. Cookie Secure fuera de Development/Testing.
 Datos operativos: lectura interna por roles; configuración, auditoría, usuarios y finanzas se restringen a Admin.
 El portal público y Android necesitarán políticas por propietario/asignación; no deben reutilizar las políticas internas.
-No hay endpoints de evidencias, enlaces públicos, usuarios de ejemplo ni credenciales en Git.
+Las evidencias se sirven únicamente por descarga autenticada del pedido, como adjuntos binarios con `nosniff` y CSP.
+Se permite PNG/JPEG/PDF comprobando firma y límite de 2 MiB; esto no sustituye un análisis antimalware.
+No hay enlaces públicos, usuarios de ejemplo ni credenciales en Git.
 
 Compose se limita a localhost y Development. **No es configuración de producción.** Pendientes: HTTPS real,
 MFA/recuperación/gestión del ciclo de accesos, identidad de dispositivos, roles DB mínimos, cifrado de claves persistidas,
-almacenamiento privado de evidencias, monitoreo, retención de datos y revisión de seguridad independiente.
+análisis antimalware, monitoreo, retención de datos y revisión de seguridad independiente.
+
+## Almacenamiento privado y custodia
+`IPrivateEvidenceStore` desacopla el almacén. La implementación inicial usa PostgreSQL bytea y metadatos separados:
+archivo y auditoría se confirman en la misma transacción, y el respaldo de base incluye los originales.
+La API comprueba pertenencia al pedido, valida SHA-256 al descargar y registra cada descarga.
+Triggers protegen evidencias, blobs, constancias y movimientos de vehículos de modificación/borrado.
+No almacenar archivos grandes ni escalar este proveedor indefinidamente: el límite actual es 2 MiB por evidencia.
+Los códigos de custodia usan PBKDF2; los intentos fallidos se confirman transaccionalmente y se bloquean al quinto.
 
 ## Tiempo real
 SignalR `/hubs/operations`, autenticado, emite `operations.changed` después del commit. Solo contiene hora de invalidación,

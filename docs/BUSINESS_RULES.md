@@ -51,7 +51,22 @@ Se exige motivo/constancia para cada transición; el expediente contiene el acto
 
 Límites provisionales: valor por envío 100, acumulado 150, peso 5 kg, dimensiones 38 × 28 × 26 cm.
 Si coinciden pedidos de distintas versiones, rige el menor límite de valor acumulado aceptado.
-Se registran contenido, dimensiones, valor, estado exterior y precinto; fotos, códigos y comprobación física están pendientes.
+Se registran contenido, dimensiones, valor, estado exterior y precinto. Las fotografías y PDF se guardan privados
+con hash SHA-256, actor y fecha. No se sobreescriben originales. La validación física sigue siendo responsabilidad operativa.
+
+### Constancias de custodia
+Recolección, entrega y devolución requieren su constancia antes de cerrar cada etapa. Se verifica un código
+numérico de ocho dígitos, válido hasta 24 horas, con máximo cinco intentos persistidos. Reemitir revoca el anterior.
+Los códigos solo se guardan mediante un verificador lento con sal y no se devuelven en consultas.
+La constancia registra persona, estado exterior, observaciones, evidencia opcional y operador autenticado.
+Este control operativo no afirma validez jurídica de una firma electrónica ni verifica automáticamente la identidad civil.
+
+### Vehículos
+Cada perfil de repartidor puede tener un vehículo asignado; un vehículo no puede pertenecer a dos perfiles a la vez.
+Confirmar exige capacidad física suficiente y mantenimiento vigente para toda la reserva y distancia prevista.
+Las lecturas de odómetro no retroceden. Combustible, mantenimiento y gastos generan un único costo financiero
+en la misma transacción. Un cambio a fuera de servicio registra incidencia en sus compromisos activos.
+No reducir capacidad ni cambiar el vehículo de un repartidor con pedidos comprometidos sin resolverlos primero.
 
 ## Finanzas y métricas
 Libro inmutable de ingresos, costos y reembolsos. Ingresos se cuentan al registrar un cobro, nunca al cotizar.

@@ -65,6 +65,9 @@ public static class OrderEndpoints
             var x = await db.Orders.FindAsync(id) ?? throw new KeyNotFoundException(); Commands.Version(x, r.Version); Commands.Text(r.Note, "Motivo o constancia");
             TariffRules.Require(r.Status is not OrderStatus.Confirmed and not OrderStatus.Quoted, "Use el flujo de cotización o confirmación.");
             Workflow.Check(x.Status, r.Status);
+            CustodyStage? stage = r.Status switch { OrderStatus.Collected => CustodyStage.Pickup, OrderStatus.Delivered => CustodyStage.Delivery, OrderStatus.Returned => CustodyStage.Return, _ => null };
+            if (stage.HasValue && x.Status != OrderStatus.Incident)
+                TariffRules.Require(await db.CustodyReceipts.AnyAsync(receipt => receipt.OrderId == id && receipt.Stage == stage.Value), "Registre primero la constancia de custodia y verifique su código.");
             if (x.Status == OrderStatus.Incident)
             {
                 var hasCustody = x.BeforeIncident is OrderStatus.Collected or OrderStatus.InTransit or OrderStatus.AtDelivery or OrderStatus.Returning;
@@ -99,6 +102,10 @@ public static class OrderEndpoints
             var overlapping = commitments.Where(o => Workflow.Overlaps(start, r.ReservationEnd, o.ServiceAt!.Value, o.ReservationEnd!.Value)).ToList();
             TariffRules.Require(overlapping.Count < courier.MaxConcurrentOrders && (overlapping.Count == 0 || !Workflow.Exclusive(x.Mode) && overlapping.All(o => !Workflow.Exclusive(o.Mode))), "La reserva supera la capacidad o invade un servicio exclusivo.");
             var cargo = Json.Read<Cargo>(x.CargoJson); var cargos = overlapping.Select(o => Json.Read<Cargo>(o.CargoJson)).Append(cargo).ToArray();
+            var vehicle = await VehicleEndpoints.CheckVehicle(db, courier, cargo, r.ReservationEnd);
+            TariffRules.Require(vehicle.MaintenanceDueKm == null || vehicle.OdometerKm + input.PickupKm + input.DeliveryKm + input.ReturnKm < vehicle.MaintenanceDueKm, "La distancia prevista alcanzaría el kilometraje de mantenimiento.");
+            TariffRules.Require(cargos.Sum(c => c.WeightKg) <= vehicle.CapacityKg, "La carga acumulada supera la capacidad física del vehículo.");
+            x.VehicleId = vehicle.Id;
             var existingQuotes = await db.Quotes.Include(q => q.TariffVersion).Where(q => overlapping.Select(o => o.AcceptedQuoteId).Contains(q.Id)).ToListAsync();
             var maxValue = existingQuotes.Select(q => Json.Read<TariffRules>(q.TariffVersion.RulesJson).MaxAccumulatedValue).Append(rules.MaxAccumulatedValue).Min();
             TariffRules.Require(cargos.Sum(c => c.WeightKg) <= courier.CapacityKg && cargos.Sum(c => c.DeclaredValue) <= maxValue, "La carga acumulada excede peso o valor permitido.");

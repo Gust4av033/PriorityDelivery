@@ -14,6 +14,8 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Cobertura | Polígonos PostGIS, niveles, modos, horarios y confirmación manual B/C |
 | Pedidos | Solicitud, edición previa, cotización, programación, confirmación, transiciones, incidencia/devolución/cancelación, historial, ETA original/actualizado y ventanas |
 | Mercancía básica | Declaración, peso, dimensiones, valor, estado exterior, precinto; límites por envío y acumulado |
+| Custodia y evidencias | PNG/JPEG/PDF privados, integridad SHA-256, descarga auditada por pedido, códigos vencibles de un uso y constancias obligatorias por etapa |
+| Vehículos | Perfiles, capacidad física, asignación, odómetro, combustible, mantenimiento, costos e historial; bloqueos al confirmar e incidencias por avería |
 | Finanzas iniciales | Libro inmutable de ingresos/costos/reembolsos, asociación opcional a pedido |
 | Dashboard/reportes | Métricas de registros reales, demanda horaria, cumplimiento de entrega, solicitudes perdidas, CSV filtrable por fechas en API |
 | Auditoría | Antes/después y actor transaccionales, historial inmutable, protección DB de contratos aceptados |
@@ -21,9 +23,9 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Recuperación | pg_dump/pg_restore real a base nueva verificado; scripts Compose y procedimiento documentados |
 
 ## Evidencias ejecutadas
-- Backend Release: **41 pruebas aprobadas**, 0 fallidas, 0 omitidas; 30 de dominio + 11 de integración PostgreSQL/PostGIS.
+- Backend actualizado (Debug): **45 pruebas aprobadas**, 0 fallidas, 0 omitidas; 30 de dominio + 15 de integración PostgreSQL/PostGIS. La última verificación Release anterior fue de 41 pruebas.
 - Frontend: TypeScript/build Vite correctos y **4 pruebas Vitest aprobadas**.
-- Navegador: **2 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; capturas claro/oscuro/móvil inspeccionadas.
+- Navegador: **3 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; incluye confirmación, evidencia privada, código de custodia y gasto de vehículo. Capturas claro/oscuro/móvil inspeccionadas en la base inicial.
 - PostgreSQL portable 17.12, PostGIS 3.7.0; SDK local 10.0.404. Dependencias .NET 10.0.15 / Npgsql 10.0.4.
 - Respaldo/restauración: conteos de pedidos, clientes, cotizaciones y auditoría coincidentes; PostGIS operativo en base restaurada.
 - Vite emite dos avisos de anotaciones PURE en la dependencia SignalR; no impiden compilación.
@@ -33,10 +35,9 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 - Clientes: múltiples contactos/direcciones, historial dedicado en UI y gestión empresarial ampliada.
 - Repartidores/disponibilidad: horarios recurrentes, edición/cancelación auditable de reservas/bloqueos,
   reasignación y ampliación de capacidad con revalidación contractual.
-- Vehículos: registro, capacidad vinculada, kilometraje, combustible, mantenimiento y gastos relacionados.
 - Rutas: proveedor real de navegación/tráfico, posición del repartidor y evaluación algorítmica de compatibilidad/seguridad/rentabilidad.
 - GPS: recepción autenticada, almacenamiento, detección de detenciones/desvíos/aproximación/pérdida/restablecimiento, deduplicación y notificación durable.
-- Custodia: fotos privadas, evidencias, códigos de recepción/entrega, validación y expediente documental.
+- Custodia: almacenamiento y constancias implementados; falta vincular el expediente legal y análisis antimalware antes de producción.
 - Legal: versiones de documentos, carta de porte, privacidad y aceptación electrónica profesionalmente validada.
 - Incidencias/reclamaciones: hoy solo estado/historial; faltan expedientes de causas, responsables, evidencia, resoluciones y compensaciones.
 - Finanzas: conciliación/correcciones, rentabilidad por pedido/hora/km, costos de vehículo, cuentas y futura integración tributaria.
@@ -53,12 +54,9 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 - `.local` contiene exclusivamente desarrollo y registros E2E identificados. No subirlo a Git.
 
 ## Punto exacto de continuación
-**Siguiente bloque vertical recomendado: cadena de custodia y evidencias privadas.**
-1. Leer `LEGAL_PENDING.md`, `API_CONTRACTS.md` y el flujo existente `OrderEndpoints`.
-2. Crear entidades/migración de evidencias y constancias append-only con hash, actor, tipo, hora y pedido.
-3. Añadir almacenamiento privado desacoplado, límites MIME/tamaño y descargas autorizadas sin URLs públicas.
-4. Incorporar captura/consulta en el detalle del pedido y comprobación de recepción/entrega.
-5. Probar persistencia real, acceso cruzado, archivos inválidos, idempotencia y restitución de expedientes.
-6. Mantener documentación jurídica marcada borrador; después continuar vehículos y disponibilidad recurrente.
+**Trabajo activo: completar el resto del objetivo original, sin detenerse en este bloque.**
+Próximo bloque: incidencias/reclamaciones, evidencias vinculadas, causas, responsables, resoluciones y compensaciones
+con movimiento financiero único. Después: expediente legal, seguimiento GPS, rutas, contactos/horarios y reportes/configuración.
+Custodia y vehículos ya tienen migraciones aplicadas en desarrollo y verificación real.
 
 No ampliar el flujo comercial ni afirmar cumplimiento legal hasta resolver la lista pendiente.

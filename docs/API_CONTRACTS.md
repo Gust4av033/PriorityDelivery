@@ -35,6 +35,14 @@ Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/va
 | `/reports/orders.csv` | GET (`from`,`to`) | Solo lectura |
 | `/audit` | GET (`entityId`) últimos 200 | Admin también para lectura |
 | `/users` | POST usuario/rol | Admin |
+| `/vehicles` | GET, POST; GET/PUT `/{id}` | Admin, Dispatcher |
+| `/vehicles/{id}/logs` | POST lectura, combustible, mantenimiento o gasto; costo vinculado transaccionalmente | Admin, Dispatcher |
+| `/couriers/{id}/vehicle` | POST `{version,vehicleId}` | Admin, Dispatcher |
+| `/orders/{id}/custody` | GET evidencias, constancias y desafíos sin códigos | Solo lectura |
+| `/orders/{id}/evidence` | POST `{fileName,contentType,content,description}`, contenido base64, máximo 2 MiB | Admin, Dispatcher |
+| `/orders/{id}/evidence/{evidenceId}/download` | GET adjunto privado y auditoría de descarga | Solo lectura |
+| `/orders/{id}/custody/challenges` | POST `{stage,code,expiresAt}` | Admin, Dispatcher |
+| `/orders/{id}/custody/receipts` | POST `{version,challengeId,code,personName,exteriorCondition,notes,evidenceId}` | Admin, Dispatcher |
 
 Lectura general: roles internos Admin/Dispatcher/Reader. Pedidos paginados de 50; clientes/horarios máximo 500;
 tarifas 100; libro 1.000; exportación máximo 10.000 filas (rechaza excedente). Consultas temporales máximo 366 días.
@@ -59,6 +67,7 @@ Es una señal de recarga; puede perderse y no es una confirmación de negocio. L
 - Portal: identidad propia, aislamiento por cliente, cotización/aceptación con versión contractual aprobada;
   seguimiento con token limitado al pedido, expirable y revocable. Nunca dar roles internos a clientes.
 - Evidencias: upload privado con límites MIME/tamaño, hash, versión, actor, autorización por recurso;
-  descarga autenticada con auditoría. Ningún directorio público ni URLs permanentes.
+  descarga autenticada con auditoría ya implementados para roles internos. Android/portal deberán agregar políticas
+  de propietario/asignación; no reutilizar roles internos. Ningún directorio público ni URLs permanentes.
 - Navegación: `INavigationProvider.EstimateAsync` devuelve distancia/minutos/proveedor/hora. Sin proveedor,
   las estimaciones existentes son explícitamente manuales; no hay tráfico inferido.

@@ -20,7 +20,7 @@ public sealed class Commands(AppDbContext db, IHttpContextAccessor accessor, IHu
         TariffRules.Require(Guid.TryParse(key, out _), "Incluya un Idempotency-Key UUID por operación.");
         var actor = context.User.Identity!.Name!;
         var canonical = context.Request.Method + context.Request.Path + Json.Write(request);
-        var sensitive = request is UserRequest;
+        var sensitive = request is UserRequest or ISensitiveRequest;
         // Nunca guardar un SHA rápido que permitiría probar contraseñas fuera de línea.
         var passwordHasher = new PasswordHasher<string>();
         var hash = sensitive ? "sensitive:" + passwordHasher.HashPassword(actor, canonical)
@@ -38,17 +38,21 @@ public sealed class Commands(AppDbContext db, IHttpContextAccessor accessor, IHu
             return Results.Content(previous.ResponseJson, "application/json", statusCode: previous.StatusCode);
         }
         var result = await action();
+        var statusCode = result is Outcome outcome ? outcome.Status : 200;
+        if (result is Outcome wrapped) result = wrapped.Body;
         await db.SaveChangesAsync(context.RequestAborted);
         var json = Json.Write(result);
         // Las respuestas pueden contener Version; serializar después de SaveChanges (las vistas se construyen más abajo con ResultFactory).
         if (result is ResultFactory factory) json = Json.Write(factory.Create());
-        db.Idempotency.Add(new IdempotencyRecord { Actor = actor, Key = key, RequestHash = hash, ResponseJson = json, StatusCode = 200 });
+        db.Idempotency.Add(new IdempotencyRecord { Actor = actor, Key = key, RequestHash = hash, ResponseJson = json, StatusCode = statusCode });
         await db.SaveChangesAsync(context.RequestAborted);
         await transaction.CommitAsync(context.RequestAborted);
         try { await hub.Clients.All.SendAsync("operations.changed", new { at = DateTimeOffset.UtcNow }, context.RequestAborted); }
         catch (Exception ex) { logger.LogWarning(ex, "No se pudo emitir la invalidación en tiempo real. Los clientes recargan al reconectar."); }
-        return Results.Content(json, "application/json");
+        return Results.Content(json, "application/json", statusCode: statusCode);
     }
+    public sealed record Outcome(int Status, object Body);
+    public static Outcome Reject(string message) => new(400, new { title = message, status = 400 });
     public static ResultFactory View(Func<object> create) => new(create);
     public sealed record ResultFactory([property: System.Text.Json.Serialization.JsonIgnore] Func<object> Create);
     public static void Version(Entity entity, long version) { if (entity.Version != version) throw new Conflict("Este registro cambió. Recargue antes de continuar."); }
@@ -56,6 +60,7 @@ public sealed class Commands(AppDbContext db, IHttpContextAccessor accessor, IHu
     private static void ValidateRequest(object? value)
     {
         if (value is null) throw new RuleViolation("El cuerpo de la solicitud es obligatorio.");
+        if (value is byte[] bytes) { TariffRules.Require(bytes.Length is > 0 and <= 2097152, "El archivo debe pesar entre 1 byte y 2 MiB."); return; }
         if (value is string text) { TariffRules.Require(text.Length <= 50000, "El texto excede el límite permitido."); return; }
         if (value is System.Collections.IDictionary dictionary)
         { foreach (var item in dictionary.Values) ValidateRequest(item); return; }

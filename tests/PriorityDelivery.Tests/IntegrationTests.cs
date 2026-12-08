@@ -74,8 +74,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 public class DatabaseCollection : ICollectionFixture<ApiFactory>;
 
 [Collection("postgres")]
-public class IntegrationTests(ApiFactory factory)
+public partial class IntegrationTests(ApiFactory factory)
 {
+    private ApiFactory Factory => factory;
     private static readonly Cargo Cargo = new("Documentos de prueba", PackageSize.Small, 1, 20, 15, 2, 20, "Íntegro", null);
     private static async Task<(HttpStatusCode Status, JsonObject Body)> Send(HttpClient c, string path, object body, string? key = null, HttpMethod? method = null)
     {
@@ -99,6 +100,8 @@ public class IntegrationTests(ApiFactory factory)
     private static async Task<Guid> Courier(HttpClient c, DateTimeOffset start, int maxOrders = 1)
     {
         var r = await Send(c, "/couriers", new CourierRequest("Repartidor " + Guid.NewGuid(), "70000000", CourierStatus.Available, 5, maxOrders, "", 0)); Ok(r); var id = Id(r.Body);
+        var vehicle = await NewVehicle(c);
+        Ok(await Send(c, $"/couriers/{id}/vehicle", new VehicleAssignmentRequest(Version(r.Body), Id(vehicle))));
         Ok(await Send(c, "/availability", new SlotRequest(id, start.AddHours(-1), start.AddHours(12), false, "Turno de prueba"))); return id;
     }
     private static async Task Coverage(HttpClient c, CoverageLevel level = CoverageLevel.A)
@@ -144,7 +147,7 @@ public class IntegrationTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/orders/{Id(pending)}/transition", new TransitionRequest(Version(eta.Body), OrderStatus.Delivered, "No puede saltar estados"))).Status);
         var current = eta.Body;
         foreach (var state in new[] { OrderStatus.ToPickup, OrderStatus.AtPickup, OrderStatus.Collected, OrderStatus.InTransit, OrderStatus.AtDelivery, OrderStatus.Delivered })
-        { var step = await Send(c, $"/orders/{Id(current)}/transition", new TransitionRequest(Version(current), state, "Constancia de prueba")); Ok(step); current = step.Body; }
+        { await ReceiptBeforeTransition(c, current, state); var step = await Send(c, $"/orders/{Id(current)}/transition", new TransitionRequest(Version(current), state, "Constancia de prueba")); Ok(step); current = step.Body; }
         Ok(await Send(c, "/ledger", new LedgerRequest(Id(current), "Income", 3.50m, "Cobro de prueba", DateTimeOffset.UtcNow.AddMinutes(-1))));
         Ok(await Send(c, "/ledger", new LedgerRequest(Id(current), "Cost", 1.00m, "Combustible de prueba", DateTimeOffset.UtcNow.AddMinutes(-1))));
         var detail = await c.GetFromJsonAsync<JsonObject>($"/api/orders/{Id(current)}"); Assert.True(detail!["history"]!.AsArray().Count >= 10); Assert.Equal(3.50m, detail["order"]!["acceptedTotal"]!.GetValue<decimal>());
@@ -197,10 +200,10 @@ public class IntegrationTests(ApiFactory factory)
         var (o, q) = await Quote(c, await Order(c, await Customer(c), ServiceMode.Urgent), start); o = await Pending(c, o);
         var result = await Send(c, $"/orders/{Id(o)}/confirm", new ConfirmRequest(Version(o), Id(q), courier, start.AddHours(2), true, true, true, "A")); Ok(result); o = result.Body;
         foreach (var status in new[] { OrderStatus.ToPickup, OrderStatus.AtPickup, OrderStatus.Collected, OrderStatus.Incident })
-        { result = await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), status, "Prueba de custodia")); Ok(result); o = result.Body; }
+        { await ReceiptBeforeTransition(c, o, status); result = await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), status, "Prueba de custodia")); Ok(result); o = result.Body; }
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), OrderStatus.Cancelled, "No puede cancelar con custodia"))).Status);
         foreach (var status in new[] { OrderStatus.Returning, OrderStatus.Returned })
-        { result = await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), status, "Constancia de devolución")); Ok(result); o = result.Body; }
+        { await ReceiptBeforeTransition(c, o, status); result = await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), status, "Constancia de devolución")); Ok(result); o = result.Body; }
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/orders/{Id(o)}/transition", new TransitionRequest(Version(o), OrderStatus.InTransit, "No puede reabrir"))).Status);
     }
     [PostgresFact]

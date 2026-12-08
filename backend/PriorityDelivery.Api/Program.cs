@@ -9,7 +9,7 @@ using PriorityDelivery.Api.Modules;
 using PriorityDelivery.Api.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 512 * 1024);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 3 * 1024 * 1024);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(builder.Configuration.GetConnectionString("Database") ?? throw new InvalidOperationException("Configure ConnectionStrings__Database."), pg => pg.UseNetTopologySuite()));
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
@@ -42,6 +42,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("login", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddSignalR(); builder.Services.AddScoped<Commands>(); builder.Services.AddOpenApi(); builder.Services.AddProblemDetails();
+builder.Services.AddScoped<IPrivateEvidenceStore, DatabaseEvidenceStore>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
     builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keysPath)).SetApplicationName("PriorityDelivery");
@@ -103,7 +104,7 @@ app.MapPost("/api/auth/login", async (LoginRequest r, SignInManager<IdentityUser
 app.MapPost("/api/auth/logout", async (SignInManager<IdentityUser> signIn) => { await signIn.SignOutAsync(); return Results.NoContent(); }).RequireAuthorization();
 app.MapGet("/api/auth/me", (HttpContext ctx) => new { email = ctx.User.Identity!.Name, roles = ctx.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(x => x.Value) }).RequireAuthorization("Read");
 var api = app.MapGroup("/api").RequireAuthorization("Read");
-api.MapCatalog(); api.MapOrders(); api.MapReporting();
+api.MapCatalog(); api.MapOrders(); api.MapReporting(); api.MapCustody(); api.MapVehicles();
 api.MapPost("/users", (UserRequest r, UserManager<IdentityUser> users, AppDbContext db, Commands cmd, HttpContext ctx) => cmd.Run(r, async () =>
 {
     TariffRules.Require(r.Role is "Admin" or "Dispatcher" or "Reader" && System.Net.Mail.MailAddress.TryCreate(r.Email, out _) && r.Email.Length <= 254, "Rol o correo inválido.");

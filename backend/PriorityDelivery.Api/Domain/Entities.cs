@@ -19,6 +19,8 @@ public class Customer : Entity
 }
 public class Courier : Entity
 {
+    public Guid? VehicleId { get; set; }
+    public Vehicle? Vehicle { get; set; }
     public string Name { get; set; } = "";
     public string Phone { get; set; } = "";
     public CourierStatus Status { get; set; } = CourierStatus.OffDuty;
@@ -53,6 +55,8 @@ public class TariffVersion : Entity
 }
 public class DeliveryOrder : Entity
 {
+    public Guid? VehicleId { get; set; }
+    public Vehicle? Vehicle { get; set; }
     public Guid CustomerId { get; set; }
     public Customer Customer { get; set; } = null!;
     public string Reference { get; set; } = "";
@@ -111,6 +115,8 @@ public class OrderEvent : Entity
 }
 public class LedgerEntry : Entity
 {
+    public Guid? VehicleId { get; set; }
+    public Vehicle? Vehicle { get; set; }
     public Guid? OrderId { get; set; }
     public DeliveryOrder? Order { get; set; }
     public string Kind { get; set; } = "Cost";

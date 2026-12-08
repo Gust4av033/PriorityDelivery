@@ -25,11 +25,17 @@ Criterios:
 - Entrada nula obligatoria devuelve 400, no error de servidor.
 - Creación de usuarios idempotente sin contraseñas en respuestas ni verificadores rápidos en persistencia.
 - Dashboard, movimientos, CSV y OpenAPI responden desde registros persistidos.
+- Archivos privados: firma MIME, límites, descarga autenticada, pertenencia al pedido, SHA-256 y auditoría.
+- Custodia: no se recolecta sin constancia; cinco intentos incorrectos quedan persistidos y bloquean el código.
+- Vehículos: combustible genera un solo costo ante reintentos; odómetro no retrocede; mantenimiento bloquea
+  asignación y una avería registra incidencia en los servicios comprometidos.
 
 ## Panel
 `pnpm --dir apps/admin-web check`: TypeScript estricto, build Vite, Vitest para UTC/El Salvador e importes ausentes.
 `pnpm --dir apps/admin-web test:e2e`: Chromium contra API y base reales; login, zona, cliente persistido tras
 recarga, solicitud, cotización, cambio de estado, navegación de módulos, claro/oscuro y viewport móvil sin desbordamiento.
+El recorrido se amplió a confirmación con vehículo, archivo privado, verificación de código y recolección;
+otra prueba registra un vehículo y combustible en UI y comprueba el costo en Finanzas.
 Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visualmente.
 
 ## Recuperación

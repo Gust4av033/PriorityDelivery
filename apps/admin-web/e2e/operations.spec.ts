@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { localInput } from '../src/api';
 test.beforeEach(async ({ page }) => {
   test.skip(
     !process.env.PRIORITY_E2E_EMAIL || !process.env.PRIORITY_E2E_PASSWORD,
@@ -11,6 +12,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
 });
 test('crea cliente y pedido con persistencia real, cotiza y cambia estado', async ({ page }) => {
+  test.setTimeout(60000);
   const suffix = Date.now();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -65,12 +67,111 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByLabel('Motivo o constancia').fill('Revisión de solicitud de prueba');
   await page.getByRole('button', { name: 'Registrar cambio de estado' }).click();
   await expect(page.getByRole('heading', { name: 'Confirmación y asignación manual' })).toBeVisible();
+  const csrf = (await (await page.request.get('/api/auth/csrf')).json()).token;
+  const headers = () => ({ 'X-CSRF-TOKEN': csrf, 'Idempotency-Key': crypto.randomUUID() });
+  const vehicleResponse = await page.request.post('/api/vehicles', {
+    headers: headers(),
+    data: {
+      version: 0,
+      plate: `E2E-${suffix}`,
+      model: 'Motocicleta de prueba',
+      status: 'Ready',
+      capacityKg: 5,
+      maxLengthCm: 38,
+      maxWidthCm: 28,
+      maxHeightCm: 26,
+      odometerKm: 100,
+      maintenanceDueKm: null,
+      maintenanceDueAt: null,
+      notes: 'Solo desarrollo',
+    },
+  });
+  expect(vehicleResponse.ok()).toBe(true);
+  const vehicle = await vehicleResponse.json();
+  const courierResponse = await page.request.post('/api/couriers', {
+    headers: headers(),
+    data: {
+      name: `Repartidor E2E ${suffix}`,
+      phone: '70000001',
+      status: 'Available',
+      capacityKg: 5,
+      maxConcurrentOrders: 1,
+      restrictions: 'Solo desarrollo',
+      version: 0,
+    },
+  });
+  expect(courierResponse.ok()).toBe(true);
+  const courier = await courierResponse.json();
+  const assignment = await page.request.post(`/api/couriers/${courier.id}/vehicle`, {
+    headers: headers(),
+    data: { version: courier.version, vehicleId: vehicle.id },
+  });
+  expect(assignment.ok()).toBe(true);
+  const slotResponse = await page.request.post('/api/availability', {
+    headers: headers(),
+    data: {
+      courierId: courier.id,
+      start: new Date(Date.now() - 60000).toISOString(),
+      end: new Date(Date.now() + 8 * 3600000).toISOString(),
+      blocked: false,
+      note: 'Turno E2E',
+    },
+  });
+  expect(slotResponse.ok()).toBe(true);
+  await page.getByRole('combobox', { name: 'Repartidor', exact: true }).selectOption(courier.id);
+  await page
+    .getByLabel('Reservar capacidad hasta · El Salvador')
+    .fill(localInput(new Date(Date.now() + 7 * 3600000).toISOString()));
+  await page.getByLabel('Persona que acepta precio y condiciones').fill('Aceptante E2E');
+  await page
+    .getByLabel('Ubicación, carga, seguridad, rentabilidad y compromisos revisados; ruta compatible')
+    .check();
+  await page.getByRole('button', { name: 'Confirmar y reservar capacidad' }).click();
+  await expect(page.getByText('Confirmado', { exact: true }).first()).toBeVisible();
+  for (const state of ['ToPickup', 'AtPickup']) {
+    await page.getByLabel('Siguiente estado').selectOption(state);
+    await page.getByLabel('Motivo o constancia').fill('Recorrido E2E');
+    await page.getByRole('button', { name: 'Registrar cambio de estado' }).click();
+    await expect(
+      page
+        .getByText(state === 'ToPickup' ? 'En camino a recolección' : 'En punto de recolección', {
+          exact: true,
+        })
+        .first(),
+    ).toBeVisible();
+  }
+  await page.getByText('Adjuntar evidencia privada', { exact: true }).click();
+  await page
+    .getByLabel('Archivo de evidencia')
+    .setInputFiles({
+      name: 'constancia-e2e.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7\nE2E fixture\n%%EOF'),
+    });
+  await page.getByLabel('Descripción de la evidencia').fill('Archivo exclusivo de prueba');
+  await page.getByRole('button', { name: 'Guardar evidencia' }).click();
+  await expect(page.getByRole('link', { name: 'constancia-e2e.pdf ↓' })).toBeVisible();
+  await page.getByText('Emitir código de una etapa', { exact: true }).click();
+  const code = await page.getByLabel('Código que se verificará').inputValue();
+  await page.getByRole('button', { name: 'Activar código', exact: true }).click();
+  await page.getByText('Verificar código y guardar constancia', { exact: true }).click();
+  await page.getByLabel('Código activo para verificar').selectOption({ index: 1 });
+  await page.getByLabel('Código recibido de la persona').fill(code);
+  await page.getByLabel('Nombre de quien entrega o recibe').fill('Persona custodia E2E');
+  await page.getByLabel('Estado exterior comprobado').fill('Íntegro');
+  await page.getByRole('button', { name: 'Verificar y registrar constancia' }).click();
+  await expect(page.getByRole('cell', { name: 'Persona custodia E2E' })).toBeVisible();
+  await page.getByLabel('Siguiente estado').selectOption('Collected');
+  await page.getByLabel('Motivo o constancia').fill('Custodia comprobada E2E');
+  await page.getByRole('button', { name: 'Registrar cambio de estado' }).click();
+  await expect(page.getByText('Recolectado', { exact: true }).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({ page }) => {
   for (const label of [
     'Clientes',
     'Repartidores',
+    'Vehículos',
     'Disponibilidad',
     'Tarifas',
     'Cobertura',
@@ -96,4 +197,31 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
   await expect(page.locator('aside')).toHaveAttribute('aria-hidden', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/orders-mobile.png', fullPage: true });
+});
+
+test('registra vehículo y combustible desde el panel y verifica el costo en finanzas', async ({ page }) => {
+  const plate = `UI-${Date.now()}`;
+  await page.getByRole('button', { name: 'Vehículos', exact: true }).click();
+  await page.getByRole('button', { name: 'Nuevo vehículo' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Matrícula', { exact: true }).fill(plate);
+  await dialog.getByLabel('Marca y modelo').fill('Motocicleta de pruebas UI');
+  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page
+    .getByRole('row')
+    .filter({ hasText: plate })
+    .getByRole('button', { name: 'Historial y gastos' })
+    .click();
+  await page.getByText('Registrar combustible, mantenimiento o gasto', { exact: true }).click();
+  await page.getByLabel('Lectura de odómetro (opcional)').fill('10');
+  await page.getByLabel('Litros (solo combustible)').fill('1');
+  await page.getByLabel('Costo USD', { exact: true }).fill('1.25');
+  await page.getByLabel('Concepto del gasto o lectura').fill(`Combustible ${plate}`);
+  await page.getByRole('button', { name: 'Registrar movimiento del vehículo' }).click();
+  await expect(page.getByRole('cell', { name: `Combustible ${plate}`, exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Finanzas', exact: true }).click();
+  await expect(
+    page.getByRole('cell', { name: `${plate} · Fuel: Combustible ${plate}`, exact: true }),
+  ).toBeVisible();
 });
