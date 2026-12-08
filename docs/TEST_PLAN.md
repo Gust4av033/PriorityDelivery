@@ -1,0 +1,44 @@
+# Pruebas y criterios de aceptación
+
+## Suite de dominio
+`tests/PriorityDelivery.Tests/DomainTests.cs`: bases de modalidades, kilómetros incluidos,
+recargos desglosados, límites de retorno, festivos, Emergencia sin duplicación nocturna,
+impuesto/redondeo, límites de mercancía, fronteras horarias de El Salvador, transiciones terminales,
+custodia, intervalos contiguos/solapados y neutralización de fórmulas en CSV.
+
+## Integración real
+`IntegrationTests.cs`: WebApplicationFactory y PostgreSQL/PostGIS real, migraciones EF, Identity, cookies y CSRF.
+Variable `PRIORITY_TEST_DATABASE`, base exactamente `priority_delivery_test`, recreada por fixture.
+No se utiliza EF InMemory ni SQLite como sustituto espacial.
+
+Criterios:
+- Anónimo recibe 401; Reader puede leer pero no modificar; sin CSRF se rechaza escritura.
+- Repetir UUID/cuerpo devuelve misma respuesta; reutilizar con otro cuerpo devuelve 409.
+- Versión antigua devuelve 409 y no pisa cambios.
+- Coordenadas fuera del polígono se rechazan mediante PostGIS.
+- Pedido recorre cotización, aceptación, estados hasta entrega; conserva tarifa, ETA original y ventanas.
+- Emergencia sin disponibilidad explícita y reserva sobre descanso se rechazan.
+- Dos confirmaciones simultáneas para capacidad uno: exactamente una se acepta.
+- Ruta compartida respeta valor acumulado; no admite un servicio exclusivo incompatible.
+- Incidencia después de recolección no permite cancelar/saltar custodia; devolución final no reabre.
+- Triggers impiden mutar tarifas y borrar auditoría.
+- Entrada nula obligatoria devuelve 400, no error de servidor.
+- Creación de usuarios idempotente sin contraseñas en respuestas ni verificadores rápidos en persistencia.
+- Dashboard, movimientos, CSV y OpenAPI responden desde registros persistidos.
+
+## Panel
+`pnpm --dir apps/admin-web check`: TypeScript estricto, build Vite, Vitest para UTC/El Salvador e importes ausentes.
+`pnpm --dir apps/admin-web test:e2e`: Chromium contra API y base reales; login, zona, cliente persistido tras
+recarga, solicitud, cotización, cambio de estado, navegación de módulos, claro/oscuro y viewport móvil sin desbordamiento.
+Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visualmente.
+
+## Recuperación
+Respaldar en formato custom, restaurar en base nueva, comparar pedidos/clientes/cotizaciones/auditoría
+y confirmar extensión PostGIS. Los scripts Compose deben comprobarse también en un equipo con Docker.
+
+## Antes del lanzamiento (no cubierto todavía)
+Pruebas de todas las funciones pendientes, carga/volumen, conectividad intermitente, notificaciones durables,
+GPS desordenado/duplicado/impreciso, archivos maliciosos, acceso por cliente/repartidor,
+recuperación y revocación de accesos, protección de datos, HTTPS, auditoría de seguridad,
+restauración programada y validación jurídica/física/de seguros. Accesibilidad automática completa pendiente;
+el recorrido actual valida foco de diálogos, navegación móvil y contraste visual, no certificación WCAG.

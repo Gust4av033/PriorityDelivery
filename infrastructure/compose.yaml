@@ -1,0 +1,55 @@
+name: priority-delivery
+services:
+  db:
+    image: postgis/postgis:17-3.7
+    environment:
+      POSTGRES_DB: priority_delivery
+      POSTGRES_USER: priority
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U priority -d priority_delivery']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  migrate:
+    build:
+      context: ..
+      dockerfile: infrastructure/backend.Dockerfile
+    command: ['--migrate', '--bootstrap']
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Database: Host=db;Database=priority_delivery;Username=priority;Password=${POSTGRES_PASSWORD:?}
+      Bootstrap__Email: ${ADMIN_EMAIL:?Define ADMIN_EMAIL en .env}
+      Bootstrap__Password: ${ADMIN_PASSWORD:?Define ADMIN_PASSWORD en .env}
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    build:
+      context: ..
+      dockerfile: infrastructure/backend.Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: '8080'
+      ConnectionStrings__Database: Host=db;Database=priority_delivery;Username=priority;Password=${POSTGRES_PASSWORD:?}
+      DataProtection__KeysPath: /app/keys
+    volumes:
+      - protection_keys:/app/keys
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  admin:
+    build:
+      context: ..
+      dockerfile: infrastructure/admin.Dockerfile
+    ports:
+      - '127.0.0.1:8080:80'
+    depends_on:
+      - api
+volumes:
+  postgres_data:
+  protection_keys:

@@ -1,0 +1,12 @@
+.git
+.tools
+.local
+.env
+**/node_modules
+**/bin
+**/obj
+**/dist
+**/TestResults
+**/test-results
+**/playwright-report
+infrastructure/backups
