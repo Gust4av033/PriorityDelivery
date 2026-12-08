@@ -1,0 +1,67 @@
+# Reglas comerciales y operativas
+
+## Tarifas iniciales (USD)
+| Modalidad | Base | Km adicional | Servicio |
+|---|---:|---:|---|
+| Estándar | 3.50 | 0.35 | Recolección 1–3 h; entrega 3–6 h desde confirmación; admite ruta compartida |
+| Express | 5.00 | 0.45 | Recolección 30–60 min; entrega 1–2 h desde confirmación; desvíos compatibles |
+| Urgente directo | 7.50 | 0.55 | Exclusivo; ETA de navegación + margen |
+| Emergencia 24/7 | 10.00 | 0.65 | Exclusivo; disponibilidad extraordinaria confirmada explícitamente |
+
+- Primeros 3 km incluidos. Recolección: 0.35/km después de 2 km.
+- Espera: 10 min gratuitos; después 0.15/min. Mediano +1; grande +2.50.
+- Retorno interdepartamental: `0.25 × min(kmRetorno, max(0, kmEntrega − 20))`.
+  Esta interpretación conservadora del límite debe validarse comercialmente antes del lanzamiento.
+- Festivo +3. No se infiere un calendario: el operador declara el festivo.
+- Recargo nocturno inicial **0** porque el encargo no fija importe. Es configurable y nunca se suma a Emergencia.
+- Impuesto inicial **0**, sin afirmar exención ni cumplimiento tributario. Configurar solo tras validación profesional.
+- `decimal` en backend; redondeo de cada concepto a centavos, alejándose de cero; impuesto sobre subtotal redondeado.
+- Una nueva tarifa crea una versión inmutable. Solo la última se usa para nuevas cotizaciones.
+- Cotizaciones válidas 30 min (configurable). La aceptación conserva tarifa, desglose, cargo, zonas y condiciones.
+  Cambiar configuración no altera una cotización aún válida ni un contrato aceptado.
+- No se recalcula automáticamente la espera real ni se añaden cobros a un precio aceptado. Ajustes comerciales posteriores están pendientes.
+
+## Tiempo, cobertura y capacidad
+- Persistir instantes UTC, presentar en `America/El_Salvador`; no depender de la zona horaria del navegador/servidor.
+- ETA: +15 min entre 06:00 y 21:00; +5 min de 21:00 a 06:00. Márgenes versionados con la tarifa.
+- Estándar/Express conservan ventanas contadas desde la confirmación. Un servicio futuro incompatible debe
+  permanecer programado y cotizarse/confirmarse cuando pueda cumplirse; programar no reserva capacidad.
+- Distinguir ETA original inmutable, ETA actualizado y ventana contractual inmutable.
+- El operador registra distancias y minutos de navegación. No existe proveedor automático conectado.
+- Zonas A/B/C mediante polígonos WGS84, horarios y modalidades. Ambas ubicaciones deben estar cubiertas.
+  En solapamientos se prefiere el nivel más habitual habilitado (A, luego B, luego C).
+- B y C requieren validación manual. Emergencia requiere además aceptación explícita de disponibilidad.
+- Confirmar exige repartidor disponible/disponible en ruta, un horario completo, ningún bloqueo, capacidad
+  por cantidad/peso/valor, compatibilidad de ruta y ausencia de exclusividad incompatible.
+- Intervalos de capacidad `[inicio, fin)`: se permiten reservas adyacentes. Un servicio vencido sin cerrar bloquea nueva asignación.
+- La capacidad incluye pedidos confirmados futuros, incidencias y devoluciones. Se libera al entregar, devolver o cancelar.
+- No se permite salir de servicio ni modificar capacidad con compromisos activos; tampoco bloquear un intervalo ya comprometido.
+- Compatibilidad espacial, seguridad y rentabilidad requieren revisión manual; no se afirman resultados calculados.
+
+## Ciclo y custodia
+Solicitud → cotización → pendiente de confirmación → (programado) → confirmado → camino a recolección →
+punto de recolección → recolectado → tránsito → punto de entrega → entregado.
+Estados alternos: incidencia, devolución, devuelto y cancelado, con grafo validado en `Domain/Rules.cs`.
+Después de recolectar no se cancela directamente: se registra devolución. Una incidencia solo puede retomar
+el estado previo, cancelar antes de custodia o devolver cuando existe custodia. Estados terminales no reabren.
+
+Editar direcciones, cliente o mercancía solo antes de cotizar. Después se conserva el original: cancelar y crear
+una nueva solicitud si cambia el servicio. Reemitir una cotización invalida la anterior para futuras aceptaciones.
+Se exige motivo/constancia para cada transición; el expediente contiene el actor autenticado y hora.
+
+Límites provisionales: valor por envío 100, acumulado 150, peso 5 kg, dimensiones 38 × 28 × 26 cm.
+Si coinciden pedidos de distintas versiones, rige el menor límite de valor acumulado aceptado.
+Se registran contenido, dimensiones, valor, estado exterior y precinto; fotos, códigos y comprobación física están pendientes.
+
+## Finanzas y métricas
+Libro inmutable de ingresos, costos y reembolsos. Ingresos se cuentan al registrar un cobro, nunca al cotizar.
+Margen = ingresos − costos − reembolsos. No es contabilidad fiscal ni facturación autorizada.
+Dashboard: cohorte de solicitudes creadas en el intervalo, entregas de esa cohorte dentro de ventana,
+incidencias por evento en el intervalo, solicitudes perdidas marcadas al cancelar, demanda por hora local;
+servicios activos/disponibilidad reflejan el estado actual. Consultas por defecto: últimos 30 días.
+
+## Seguimiento avanzado pendiente
+Configuración inicial guardada: detención 3 min, prolongada 7, desvío 200 m, aproximación 300 m, pérdida GPS 2 min.
+La detección real debe usar precisión, velocidad y estado, deduplicar eventos y comunicar restablecimiento.
+No inferir tráfico a partir de inmovilidad. Eventos avanzados principalmente en Urgente/Emergencia;
+incidentes relevantes para todas las modalidades. Estos detectores no están implementados en esta entrega.

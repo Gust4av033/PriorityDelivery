@@ -1,0 +1,72 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
+using PriorityDelivery.Api.Domain;
+
+namespace PriorityDelivery.Api.Persistence;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor accessor) : IdentityDbContext<IdentityUser>(options)
+{
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Courier> Couriers => Set<Courier>();
+    public DbSet<CapacitySlot> CapacitySlots => Set<CapacitySlot>();
+    public DbSet<CoverageZone> CoverageZones => Set<CoverageZone>();
+    public DbSet<TariffVersion> TariffVersions => Set<TariffVersion>();
+    public DbSet<DeliveryOrder> Orders => Set<DeliveryOrder>();
+    public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+    public DbSet<LedgerEntry> Ledger => Set<LedgerEntry>();
+    public DbSet<AuditEntry> Audit => Set<AuditEntry>();
+    public DbSet<IdempotencyRecord> Idempotency => Set<IdempotencyRecord>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        base.OnModelCreating(b);
+        b.HasPostgresExtension("postgis");
+        foreach (var type in b.Model.GetEntityTypes().Where(x => typeof(Entity).IsAssignableFrom(x.ClrType)))
+        {
+            b.Entity(type.ClrType).Property(nameof(Entity.Version)).IsConcurrencyToken();
+            foreach (var property in type.GetProperties())
+            {
+                if (property.ClrType == typeof(decimal) || property.ClrType == typeof(decimal?)) property.SetPrecision(14);
+                if (property.ClrType == typeof(decimal) || property.ClrType == typeof(decimal?)) property.SetScale(2);
+                if (property.ClrType == typeof(string)) property.SetMaxLength(property.Name.EndsWith("Json") || property.Name == "ConditionsSnapshot" ? 50000 : 2000);
+            }
+        }
+        b.Entity<DeliveryOrder>().Property(x => x.Pickup).HasColumnType("geometry(Point,4326)");
+        b.Entity<DeliveryOrder>().Property(x => x.Destination).HasColumnType("geometry(Point,4326)");
+        b.Entity<CoverageZone>().Property(x => x.Boundary).HasColumnType("geometry(Polygon,4326)");
+        b.Entity<DeliveryOrder>().HasIndex(x => x.Reference).IsUnique();
+        b.Entity<DeliveryOrder>().HasIndex(x => new { x.CourierId, x.Status, x.ServiceAt });
+        b.Entity<DeliveryOrder>().HasIndex(x => x.CreatedAt);
+        b.Entity<IdempotencyRecord>().Property(x => x.Key).HasMaxLength(128);
+        b.Entity<IdempotencyRecord>().HasIndex(x => new { x.Actor, x.Key }).IsUnique();
+        b.Entity<CapacitySlot>().HasIndex(x => new { x.CourierId, x.Start, x.End });
+        b.Entity<OrderEvent>().HasIndex(x => new { x.OrderId, x.CreatedAt });
+        foreach (var fk in b.Model.GetEntityTypes().SelectMany(x => x.GetForeignKeys())) fk.DeleteBehavior = DeleteBehavior.Restrict;
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var actor = accessor.HttpContext?.User.Identity?.Name ?? "system";
+        var entries = ChangeTracker.Entries<Entity>().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray();
+        foreach (var entry in entries)
+        {
+            // PostgreSQL conserva microsegundos. La respuesta y el registro persistido deben coincidir.
+            foreach (var property in entry.Properties)
+                if (property.CurrentValue is DateTimeOffset instant)
+                    property.CurrentValue = new DateTimeOffset(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
+            if (entry.State == EntityState.Deleted) throw new RuleViolation("No se permite eliminar registros operativos.");
+            if (entry.Entity is AuditEntry or IdempotencyRecord) continue;
+            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry)
+                throw new RuleViolation("El registro es inmutable; agregue una nueva versión o movimiento.");
+            if (entry.State == EntityState.Modified) entry.Entity.Version++;
+            var fields = entry.Properties.Where(p => entry.State == EntityState.Added || p.IsModified)
+                .ToDictionary(p => p.Metadata.Name, p => new { Before = entry.State == EntityState.Added ? null : AuditValue(p.OriginalValue), After = AuditValue(p.CurrentValue) });
+            Audit.Add(new AuditEntry { Actor = actor, EntityId = entry.Entity.Id, EntityType = entry.Metadata.ClrType.Name, Action = entry.State.ToString(), ChangesJson = Json.Write(fields) });
+        }
+        return base.SaveChangesAsync(cancellationToken);
+    }
+    private static object? AuditValue(object? value) => value is Geometry geometry ? geometry.AsText() : value;
+}

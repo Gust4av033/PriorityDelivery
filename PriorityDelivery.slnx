@@ -1,0 +1,4 @@
+<Solution>
+  <Folder Name="/backend/"><Project Path="backend/PriorityDelivery.Api/PriorityDelivery.Api.csproj" /></Folder>
+  <Folder Name="/tests/"><Project Path="tests/PriorityDelivery.Tests/PriorityDelivery.Tests.csproj" /></Folder>
+</Solution>

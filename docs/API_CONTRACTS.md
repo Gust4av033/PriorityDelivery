@@ -1,0 +1,64 @@
+# Contratos de integración
+
+Base `/api`. JSON camelCase, enums como strings, UUID, fechas ISO 8601 UTC terminadas en `Z`, USD.
+No calcular precios definitivos en consumidores JavaScript: el backend usa decimal y guarda el resultado.
+OpenAPI autenticado: `GET /openapi/v1.json` (Admin). `packages/contracts` reserva esquemas futuros.
+
+## Seguridad y escrituras internas
+1. `GET /api/auth/csrf` devuelve `{token}` y cookie antiforgery.
+2. `POST /api/auth/login {email,password}` con `X-CSRF-TOKEN` y cookies del mismo origen.
+3. Volver a obtener CSRF tras login (cambió la identidad). `GET /auth/me` devuelve email/roles.
+4. Toda escritura de negocio: `Idempotency-Key: <UUID nuevo>` y `X-CSRF-TOKEN`.
+   Reintentar la **misma solicitud** con la misma clave ante error de red; cuerpo diferente requiere clave nueva.
+5. Mutaciones de entidades existentes incluyen `version` recibida. 409 exige recargar y revisar.
+6. `POST /auth/logout` invalida cookie. Nunca guardar contraseña/token de sesión en localStorage.
+
+Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/validación/CSRF, 401 sesión,
+403 rol, 404 recurso, 409 versión/idempotencia, 429 frecuencia, 500 error interno sin datos sensibles.
+401/403 también pueden tener cuerpo vacío, según middleware de autenticación.
+
+## Recursos implementados
+| Ruta | Operaciones | Permiso de escritura |
+|---|---|---|
+| `/customers` | GET búsqueda `q`, POST; PUT `/{id}` | Admin, Dispatcher |
+| `/couriers` | GET, POST; PUT `/{id}` | Admin, Dispatcher |
+| `/availability` | GET (`courierId`), POST horario/bloqueo | Admin, Dispatcher |
+| `/coverage` | GET, POST; PUT `/{id}` | Admin |
+| `/tariffs` | GET versiones descendentes, POST versión inmutable | Admin |
+| `/orders` | GET (`q`, `status`, `customerId`, `page`), POST; GET/PUT `/{id}` | Admin, Dispatcher |
+| `/orders/{id}/quotes` | POST `{version,tariffVersionId,inputs}` | Admin, Dispatcher |
+| `/orders/{id}/transition` | POST `{version,status,note,lostRequest}` | Admin, Dispatcher |
+| `/orders/{id}/confirm` | POST asignación/aceptación manual | Admin, Dispatcher |
+| `/orders/{id}/eta` | POST `{version,eta,reason}` | Admin, Dispatcher |
+| `/ledger` | GET (`from`,`to`), POST movimiento | Admin |
+| `/dashboard` | GET (`from`,`to`) | Solo lectura |
+| `/reports/orders.csv` | GET (`from`,`to`) | Solo lectura |
+| `/audit` | GET (`entityId`) últimos 200 | Admin también para lectura |
+| `/users` | POST usuario/rol | Admin |
+
+Lectura general: roles internos Admin/Dispatcher/Reader. Pedidos paginados de 50; clientes/horarios máximo 500;
+tarifas 100; libro 1.000; exportación máximo 10.000 filas (rechaza excedente). Consultas temporales máximo 366 días.
+Escalar paginación de catálogos/libro antes de superar estos límites; la UI no debe presentarse como exportación total.
+
+`GET /orders/{id}` → `{order,quotes,history}`. `order` incluye version, estados, cargo, precio aceptado,
+asignación, ETA original/actualizado, ventanas, aceptación y snapshot. Una cotización contiene desglose,
+inputs originales, versión tarifaria, expiración y snapshot de condiciones.
+
+`confirm` → `{version,quoteId,courierId,reservationEnd,availabilityConfirmed,coverageConfirmed,routeCompatible,acceptedBy}`.
+La reserva se valida transaccionalmente. `availabilityConfirmed` obligatorio para Emergencia;
+`coverageConfirmed` para B/C; `routeCompatible` siempre. No existen confirmaciones automáticas.
+
+## SignalR
+Hub `/hubs/operations`, cookie interna autenticada. Evento `operations.changed {at}` invalida caché del consumidor.
+Es una señal de recarga; puede perderse y no es una confirmación de negocio. La respuesta REST es autoritativa.
+
+## Android y portal público: contratos propuestos, todavía NO disponibles
+- Telemetría propuesta: `packages/contracts/telemetry.v1.schema.json`; eventos UUID por dispositivo, UTC,
+  precisión/velocidad/rumbo, secuencia y pedido opcional. No publicar un endpoint hasta añadir identidad del dispositivo,
+  autorización por repartidor/asignación, deduplicación persistente, manejo de eventos tardíos y detección real.
+- Portal: identidad propia, aislamiento por cliente, cotización/aceptación con versión contractual aprobada;
+  seguimiento con token limitado al pedido, expirable y revocable. Nunca dar roles internos a clientes.
+- Evidencias: upload privado con límites MIME/tamaño, hash, versión, actor, autorización por recurso;
+  descarga autenticada con auditoría. Ningún directorio público ni URLs permanentes.
+- Navegación: `INavigationProvider.EstimateAsync` devuelve distancia/minutos/proveedor/hora. Sin proveedor,
+  las estimaciones existentes son explícitamente manuales; no hay tráfico inferido.
