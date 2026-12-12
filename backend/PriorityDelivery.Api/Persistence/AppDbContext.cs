@@ -33,11 +33,30 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     public DbSet<LegalDossier> LegalDossiers => Set<LegalDossier>();
     public DbSet<LegalAcceptance> LegalAcceptances => Set<LegalAcceptance>();
     public DbSet<LegalAcceptanceChallenge> LegalAcceptanceChallenges => Set<LegalAcceptanceChallenge>();
+    public DbSet<TrackingDevice> TrackingDevices => Set<TrackingDevice>();
+    public DbSet<TelemetryEvent> TelemetryEvents => Set<TelemetryEvent>();
+    public DbSet<TrackingState> TrackingStates => Set<TrackingState>();
+    public DbSet<OrderRoute> OrderRoutes => Set<OrderRoute>();
+    public DbSet<TrackingNotice> TrackingNotices => Set<TrackingNotice>();
+    public DbSet<NoticeAcknowledgement> NoticeAcknowledgements => Set<NoticeAcknowledgement>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
         b.HasPostgresExtension("postgis");
+        b.Entity<TrackingDevice>().HasIndex(x => x.CourierId).IsUnique().HasFilter("\"Active\" = TRUE");
+        b.Entity<TrackingDevice>().HasIndex(x => x.TokenHash).IsUnique();
+        b.Entity<TelemetryEvent>().HasIndex(x => new { x.DeviceId, x.EventId }).IsUnique();
+        b.Entity<TelemetryEvent>().HasIndex(x => new { x.DeviceId, x.Sequence }).IsUnique();
+        b.Entity<TrackingState>().HasIndex(x => x.OrderId).IsUnique();
+        b.Entity<OrderRoute>().HasIndex(x => new { x.OrderId, x.Target, x.CreatedAt });
+        b.Entity<TrackingNotice>().HasIndex(x => x.DedupKey).IsUnique();
+        b.Entity<NoticeAcknowledgement>().HasIndex(x => new { x.NoticeId, x.Actor }).IsUnique();
+        b.Entity<TelemetryEvent>().Property(x => x.Position).HasColumnType("geometry(Point,4326)");
+        b.Entity<TrackingDevice>().Property(x => x.LastPosition).HasColumnType("geometry(Point,4326)");
+        b.Entity<TrackingState>().Property(x => x.LastPosition).HasColumnType("geometry(Point,4326)");
+        b.Entity<TrackingState>().Property(x => x.StationaryAnchor).HasColumnType("geometry(Point,4326)");
+        b.Entity<OrderRoute>().Property(x => x.Path).HasColumnType("geometry(LineString,4326)");
         b.Entity<LegalDocument>().HasIndex(x => new { x.Kind, x.Revision }).IsUnique();
         b.Entity<LegalDossier>().HasIndex(x => new { x.OrderId, x.Revision }).IsUnique();
         b.Entity<LegalAcceptance>().HasIndex(x => x.DossierId).IsUnique();
@@ -89,7 +108,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
                     property.CurrentValue = new DateTimeOffset(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
             if (entry.State == EntityState.Deleted) throw new RuleViolation("No se permite eliminar registros operativos.");
             if (entry.Entity is AuditEntry or IdempotencyRecord) continue;
-            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement or LegalDocument or LegalDossier or LegalAcceptance)
+            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement or LegalDocument or LegalDossier or LegalAcceptance or TelemetryEvent or OrderRoute or TrackingNotice or NoticeAcknowledgement)
                 throw new RuleViolation("El registro es inmutable; agregue una nueva versión o movimiento.");
             if (entry.State == EntityState.Modified) entry.Entity.Version++;
             var fields = entry.Properties.Where(p => entry.State == EntityState.Added || p.IsModified)

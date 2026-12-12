@@ -41,6 +41,7 @@ public static class Views
         DeliveryLng = x.Destination.X,
         x.Mode,
         x.Status,
+        x.BeforeIncident,
         Cargo = Json.Read<Cargo>(x.CargoJson),
         x.CurrentQuoteId,
         x.AcceptedQuoteId,

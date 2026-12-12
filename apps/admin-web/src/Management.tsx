@@ -330,6 +330,11 @@ const ruleLabels: Record<string, string> = {
   deviationMeters: 'Desvío sostenido (m)',
   approachMeters: 'Aproximación (m)',
   locationLossMinutes: 'Pérdida de ubicación (min)',
+  maxGpsAccuracyMeters: 'Precisión GPS máxima (m)',
+  stationaryRadiusMeters: 'Radio de inmovilidad (m)',
+  movementSpeedMetersPerSecond: 'Velocidad de movimiento (m/s)',
+  sustainedDeviationSeconds: 'Duración mínima del desvío (s)',
+  maxGpsGapSeconds: 'Intervalo máximo entre muestras continuas (s)',
 };
 export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
   const { data, error, loading } = useData<Tariff[]>('/tariffs', revision);
@@ -391,8 +396,8 @@ export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
                 ))}
             </div>
             <p className="fine">
-              USD. Los límites de mercancía son provisionales. Los umbrales GPS están preparados; el
-              procesamiento de telemetría aún no está implementado.
+              USD. Los límites de mercancía son provisionales. Los detectores GPS usan la versión de
+              parámetros conservada en el pedido aceptado.
             </p>
           </section>
         </>
@@ -474,7 +479,13 @@ export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
                       name={k}
                       type="number"
                       min="0"
-                      step={k.includes('Minutes') || k.includes('Meters') ? '1' : '0.01'}
+                      step={
+                        k === 'movementSpeedMetersPerSecond'
+                          ? '0.01'
+                          : k.includes('Minutes') || k.includes('Meters') || k.includes('Seconds')
+                            ? '1'
+                            : '0.01'
+                      }
                       defaultValue={Number(v)}
                       required
                     />

@@ -55,6 +55,11 @@ public record TariffRules
     public int DeviationMeters { get; init; } = 200;
     public int ApproachMeters { get; init; } = 300;
     public int LocationLossMinutes { get; init; } = 2;
+    public int MaxGpsAccuracyMeters { get; init; } = 50;
+    public int StationaryRadiusMeters { get; init; } = 25;
+    public double MovementSpeedMetersPerSecond { get; init; } = 1.5;
+    public int SustainedDeviationSeconds { get; init; } = 60;
+    public int MaxGpsGapSeconds { get; init; } = 90;
 
     public void Validate()
     {
@@ -65,6 +70,7 @@ public record TariffRules
         Require(TaxRate <= 1 && FreeWaitMinutes >= 0 && DayEtaMarginMinutes >= 0 && NightEtaMarginMinutes >= 0, "Impuestos o márgenes inválidos.");
         Require(MaxDeclaredValue > 0 && MaxAccumulatedValue >= MaxDeclaredValue && MaxWeightKg > 0 && MaxLengthCm > 0 && MaxWidthCm > 0 && MaxHeightCm > 0, "Límites de mercancía inválidos.");
         Require(QuoteValidityMinutes is > 0 and <= 1440 && StopMinutes > 0 && ProlongedStopMinutes >= StopMinutes && DeviationMeters > 0 && ApproachMeters > 0 && LocationLossMinutes > 0, "Umbrales inválidos.");
+        Require(MaxGpsAccuracyMeters is > 0 and <= 200 && StationaryRadiusMeters is > 0 and <= 200 && MovementSpeedMetersPerSecond is > 0 and <= 10 && SustainedDeviationSeconds is >= 10 and <= 600 && MaxGpsGapSeconds is >= 5 and <= 120, "Precisión o umbrales GPS inválidos.");
     }
     public static void Require(bool valid, string message) { if (!valid) throw new RuleViolation(message); }
 }
@@ -138,3 +144,6 @@ public static class Workflow
 // Los proveedores reales se conectarán aquí. No hay navegación ni tráfico simulado.
 public record RouteEstimate(decimal DistanceKm, int DurationMinutes, string Provider, DateTimeOffset CalculatedAt);
 public interface INavigationProvider { Task<RouteEstimate> EstimateAsync(double fromLat, double fromLng, double toLat, double toLng, CancellationToken cancellationToken); }
+public record TrafficAssessment(string Provider, DateTimeOffset ObservedAt, int? DelayMinutes, string? Advisory);
+public interface ITrafficProvider { Task<TrafficAssessment?> AssessAsync(IReadOnlyList<(double Latitude, double Longitude)> path, CancellationToken cancellationToken); }
+public interface IMapProvider { Task<IReadOnlyList<(double Latitude, double Longitude)>> RouteGeometryAsync(double fromLat, double fromLng, double toLat, double toLng, CancellationToken cancellationToken); }

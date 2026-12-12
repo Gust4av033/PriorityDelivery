@@ -97,8 +97,20 @@ Dashboard: cohorte de solicitudes creadas en el intervalo, entregas de esa cohor
 incidencias por evento en el intervalo, solicitudes perdidas marcadas al cancelar, demanda por hora local;
 servicios activos/disponibilidad reflejan el estado actual. Consultas por defecto: últimos 30 días.
 
-## Seguimiento avanzado pendiente
-Configuración inicial guardada: detención 3 min, prolongada 7, desvío 200 m, aproximación 300 m, pérdida GPS 2 min.
-La detección real debe usar precisión, velocidad y estado, deduplicar eventos y comunicar restablecimiento.
-No inferir tráfico a partir de inmovilidad. Eventos avanzados principalmente en Urgente/Emergencia;
-incidentes relevantes para todas las modalidades. Estos detectores no están implementados en esta entrega.
+## Seguimiento y rutas
+Detección inicial: detención 3 min, prolongada 7, desvío 200 m sostenido 60 s, aproximación 300 m, pérdida GPS 2 min.
+Calidad inicial: precisión máxima 50 m, radio mínimo de inmovilidad 25 m ajustado por incertidumbre,
+movimiento desde 1,5 m/s o desplazamiento fuera del radio, continuidad máxima entre muestras 90 s.
+Estos parámetros se versionan en tarifas y el detector usa los de la cotización aceptada. Cambiar etapa reinicia
+el conteo de inmovilidad; no cuenta espera en recolección/entrega como detención en tránsito. Una brecha de muestras
+reinicia los temporizadores. No se infiere tráfico ni causa de una detención. Posición imprecisa no restablece señal.
+Eventos tardíos (>2 min), desordenados o repetidos no avanzan el estado vivo. Se guardan los originales;
+misma UUID con otro contenido o secuencia reutilizada se rechaza. Un dispositivo activo por repartidor, revocable.
+Pérdida de ubicación se comprueba cada 15 s y solo cuando hay dispositivo configurado y servicio en ejecución.
+Avisos durables deduplicados con lectura por usuario. Eventos avanzados principalmente en Urgente/Emergencia;
+incidentes relevantes para todas las modalidades. Todavía no se entregan a canales externos.
+Las rutas son geometrías y estimaciones verificadas por operador: no hay proveedor externo conectado.
+Se comprueba posición GPS reciente o declaración manual, capacidad/vehículo/mantenimiento, compromisos,
+exclusividad, ventana de la etapa, revisión de seguridad y margen estimado. Un margen negativo exige aceptación
+explícita. Una revaloración no altera el precio, ETA original ni ventanas contractuales; actualiza ETA de entrega
+solo cuando corresponde a esa etapa. Sin geometría no se afirman desvíos.

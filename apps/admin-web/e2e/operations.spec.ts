@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { localInput } from '../src/api';
 test.beforeEach(async ({ page }) => {
   test.skip(
@@ -178,6 +179,46 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByLabel('Motivo o constancia').fill('Custodia comprobada E2E');
   await page.getByRole('button', { name: 'Registrar cambio de estado' }).click();
   await expect(page.getByText('Recolectado', { exact: true }).first()).toBeVisible();
+  await page.getByText('Planificar o revalorar ruta', { exact: true }).click();
+  await page.getByLabel('Geometría verificada [longitud,latitud]').fill('[[-89.20,13.70],[-89.21,13.71]]');
+  await page.getByLabel('Navegación restante de la etapa (min)').fill('30');
+  await page.getByLabel('Distancia restante de la etapa (km)').fill('3');
+  await page.getByLabel('Costo total estimado del pedido USD').fill('1');
+  await page.getByLabel('Fuente y hora de verificación de navegación').fill('Ruta ficticia exclusiva E2E');
+  await page.getByLabel('Revisión de seguridad y restricciones').fill('Revisión exclusiva de prueba');
+  await page.getByLabel('Motivo de planificación o cambio de ruta').fill('Ruta de prueba E2E');
+  await page.getByLabel('Verifiqué manualmente la ubicación inicial si no hay GPS reciente').check();
+  await page.getByRole('button', { name: 'Validar y guardar ruta' }).click();
+  await expect(page.getByText('Versiones de ruta', { exact: true })).toBeVisible();
+  const trackingToken = randomBytes(32).toString('hex');
+  const deviceResponse = await page.request.post('/api/tracking/devices', {
+    headers: headers(),
+    data: { courierId: courier.id, name: `GPS E2E ${suffix}`, token: trackingToken },
+  });
+  expect(deviceResponse.ok()).toBe(true);
+  const device = await deviceResponse.json();
+  const ordersResponse = await page.request.get('/api/orders');
+  const trackingOrder = (await ordersResponse.json()).items.find(
+    (o: { courierId: string }) => o.courierId === courier.id,
+  );
+  const gpsResponse = await page.request.post(`/integrations/telemetry/${device.id}`, {
+    headers: { Authorization: `Bearer ${trackingToken}`, 'Idempotency-Key': crypto.randomUUID() },
+    data: {
+      eventId: crypto.randomUUID(),
+      deviceId: device.id,
+      courierId: courier.id,
+      orderId: trackingOrder.id,
+      sequence: 1,
+      capturedAt: new Date().toISOString(),
+      latitude: 13.71,
+      longitude: -89.21,
+      accuracyMeters: 8,
+      speedMetersPerSecond: 3,
+      headingDegrees: null,
+    },
+  });
+  expect(gpsResponse.ok()).toBe(true);
+  await expect(page.getByText('Aproximación al punto de entrega.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Abrir expediente', exact: true }).click();
   await page.getByLabel('Descripción del caso').fill(`Daño de prueba ${suffix}`);
   await page.getByRole('button', { name: 'Registrar expediente', exact: true }).click();
@@ -231,6 +272,11 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Finanzas', exact: true }).click();
   await expect(page.getByRole('cell').filter({ hasText: `Pago E2E ${suffix}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Avisos', exact: true }).click();
+  const noticeRow = page.getByRole('row').filter({ hasText: trackingOrder.reference });
+  await expect(noticeRow).toBeVisible();
+  await noticeRow.getByRole('button', { name: 'Marcar como leído', exact: true }).click();
+  await expect(noticeRow).not.toBeVisible();
   expect(errors).toEqual([]);
 });
 test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({ page }) => {
@@ -239,6 +285,8 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
     'Repartidores',
     'Vehículos',
     'Incidencias',
+    'Dispositivos GPS',
+    'Avisos',
     'Disponibilidad',
     'Tarifas',
     'Cobertura',
@@ -265,6 +313,45 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
   await expect(page.locator('aside')).toHaveAttribute('aria-hidden', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/orders-mobile.png', fullPage: true });
+});
+
+test('registra y revoca un dispositivo GPS desde administración', async ({ page }) => {
+  const suffix = Date.now();
+  const csrf = await (await page.request.get('/api/auth/csrf')).json();
+  const response = await page.request.post('/api/couriers', {
+    headers: { 'X-CSRF-TOKEN': csrf.token, 'Idempotency-Key': crypto.randomUUID() },
+    data: {
+      name: `Repartidor GPS UI ${suffix}`,
+      phone: '70000000',
+      status: 'OffDuty',
+      capacityKg: 5,
+      maxConcurrentOrders: 1,
+      restrictions: 'Solo pruebas',
+      version: 0,
+    },
+  });
+  expect(response.ok()).toBe(true);
+  const courier = await response.json();
+  await page.getByRole('button', { name: 'Dispositivos GPS', exact: true }).click();
+  await page.getByRole('button', { name: 'Registrar dispositivo', exact: true }).click();
+  await page.getByLabel('Repartidor del dispositivo').selectOption(courier.id);
+  await page.getByLabel('Nombre del dispositivo').fill(`Dispositivo UI ${suffix}`);
+  await page.getByRole('button', { name: 'Crear credencial GPS', exact: true }).click();
+  await expect(page.getByText('Credencial generada.', { exact: false })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page
+    .getByRole('row')
+    .filter({ hasText: `Dispositivo UI ${suffix}` })
+    .getByRole('button', { name: 'Revocar dispositivo', exact: true })
+    .click();
+  await page.getByLabel('Motivo de revocación').fill('Fin de prueba UI');
+  await page.getByRole('button', { name: 'Confirmar revocación del dispositivo', exact: true }).click();
+  await expect(
+    page
+      .getByRole('row')
+      .filter({ hasText: `Dispositivo UI ${suffix}` })
+      .getByRole('cell', { name: 'Revocado', exact: true }),
+  ).toBeVisible();
 });
 
 test('registra vehículo y combustible desde el panel y verifica el costo en finanzas', async ({ page }) => {

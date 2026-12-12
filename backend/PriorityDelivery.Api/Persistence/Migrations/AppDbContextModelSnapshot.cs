@@ -1189,6 +1189,35 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.ToTable("LegalDossiers");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.NoticeAcknowledgement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("NoticeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NoticeId", "Actor")
+                        .IsUnique();
+
+                    b.ToTable("NoticeAcknowledgements");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1275,6 +1304,76 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.ToTable("OrderMeasurements");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderRoute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DistanceKm")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("EstimatedCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("EstimatedMargin")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<string>("EvaluationJson")
+                        .IsRequired()
+                        .HasMaxLength(50000)
+                        .HasColumnType("character varying(50000)");
+
+                    b.Property<int>("NavigationMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<LineString>("Path")
+                        .IsRequired()
+                        .HasColumnType("geometry(LineString,4326)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("SafetyNotes")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("Target")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId", "Target", "CreatedAt");
+
+                    b.ToTable("OrderRoutes");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Quote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1354,6 +1453,247 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("TariffVersions");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TelemetryEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AccuracyMeters")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<double?>("HeadingDegrees")
+                        .HasColumnType("double precision");
+
+                    b.Property<bool>("Late")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Point>("Position")
+                        .IsRequired()
+                        .HasColumnType("geometry(Point,4326)");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("SpeedMetersPerSecond")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("DeviceId", "EventId")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("TelemetryEvents");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CourierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastCapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Point>("LastPosition")
+                        .HasColumnType("geometry(Point,4326)");
+
+                    b.Property<DateTimeOffset?>("LastReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("LastValidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RevocationReason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourierId")
+                        .IsUnique()
+                        .HasFilter("\"Active\" = TRUE");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("TrackingDevices");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CustomerRelevant")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DedupKey")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TariffVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DedupKey")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("TariffVersionId");
+
+                    b.ToTable("TrackingNotices");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActiveRouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AnchorAccuracy")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("ApproachedTargets")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("DeviationRaised")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("DeviationSince")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("LastOrderStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<Point>("LastPosition")
+                        .HasColumnType("geometry(Point,4326)");
+
+                    b.Property<DateTimeOffset?>("LastValidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("LossRaised")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("MonitoringSince")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ProlongedRaised")
+                        .HasColumnType("boolean");
+
+                    b.Property<Point>("StationaryAnchor")
+                        .HasColumnType("geometry(Point,4326)");
+
+                    b.Property<DateTimeOffset?>("StationarySince")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("StopRaised")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
+
+                    b.ToTable("TrackingStates");
                 });
 
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Vehicle", b =>
@@ -1771,6 +2111,17 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Navigation("Terms");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.NoticeAcknowledgement", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.TrackingNotice", "Notice")
+                        .WithMany()
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Notice");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderEvent", b =>
                 {
                     b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
@@ -1800,6 +2151,17 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Navigation("Supersedes");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderRoute", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Quote", b =>
                 {
                     b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
@@ -1817,6 +2179,65 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Navigation("Order");
 
                     b.Navigation("TariffVersion");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TelemetryEvent", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.TrackingDevice", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Device");
+
+                    b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingDevice", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.Courier", "Courier")
+                        .WithMany()
+                        .HasForeignKey("CourierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Courier");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingNotice", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PriorityDelivery.Api.Domain.TariffVersion", "TariffVersion")
+                        .WithMany()
+                        .HasForeignKey("TariffVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("TariffVersion");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TrackingState", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
                 });
 
             modelBuilder.Entity("PriorityDelivery.Api.Domain.VehicleLog", b =>

@@ -48,7 +48,8 @@ Los códigos de custodia usan PBKDF2; los intentos fallidos se confirman transac
 ## Tiempo real
 SignalR `/hubs/operations`, autenticado, emite `operations.changed` después del commit. Solo contiene hora de invalidación,
 sin información personal. La UI vuelve a consultar al reconectar, al enfocar y cada minuto.
-No es un canal durable de notificaciones: falta outbox y entrega dirigida. No se simula seguimiento GPS.
+SignalR no es un canal durable. Los avisos GPS se persisten y deduplican transaccionalmente en `TrackingNotices`,
+con acuse personal independiente; SignalR solo avisa que deben recargarse. No hay entrega externa ni simulación GPS.
 
 ## Migraciones y recuperación
 Migración explícita con `--migrate`; bootstrap explícito con variables de entorno. Nunca migrar implícitamente
@@ -64,5 +65,9 @@ antes de cambiar `ConnectionStrings__Database`. Conservar originales y registrar
 Respaldar además las claves Data Protection si se necesita conservar sesiones (o invalidarlas deliberadamente).
 
 ## Integraciones
-`INavigationProvider` separa proveedor de mapas/tráfico; no tiene implementación ficticia.
+`INavigationProvider`, `IMapProvider` e `ITrafficProvider` separan los proveedores externos; no tienen implementaciones ficticias.
+Telemetría usa credencial de dispositivo, identidad de repartidor y autorización de pedido. Raw events inmutables,
+estado derivado persistido por pedido, secuencia/UUID deduplicados y reloj de captura distinguido del de recepción.
+El watchdog de ubicación comparte bloqueo transaccional con las operaciones; reiniciarlo no duplica avisos.
+La distancia al corredor usa proyección local métrica (operación salvadoreña), con tolerancia de precisión.
 OpenAPI describe rutas y solicitudes. Los detalles de consumidores y pendientes están en [API_CONTRACTS](API_CONTRACTS.md).

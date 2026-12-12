@@ -18,6 +18,8 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Vehículos | Perfiles, capacidad física, asignación, odómetro, combustible, mantenimiento, costos e historial; bloqueos al confirmar e incidencias por avería |
 | Incidencias/reclamaciones | Expedientes paginados por pedido/estado, causa, responsable, evidencias vinculadas, resolución, historial y compensación única |
 | Documentación legal técnica | Condiciones/privacidad versionadas, expediente inmutable por pedido, carta de porte imprimible, constancias con evidencia y aceptación por token limitado; todo permanece borrador |
+| GPS y avisos | Ingreso autenticado por dispositivo/repartidor, raw events inmutables, detectores por precisión/continuidad/etapa, pérdida/restablecimiento y avisos durables con acuse personal |
+| Rutas | Geometrías manuales verificadas, evaluación de ubicación/capacidad/ventana/exclusividad/seguridad/margen, historial y revaloración preservando contrato; interfaces de proveedores externos |
 | Finanzas | Libro inmutable, reversiones auditables, costos de vehículo, compensaciones y rentabilidad por pedido/hora/km con mediciones declaradas versionadas |
 | Dashboard/reportes | Métricas de registros reales, demanda horaria, cumplimiento de entrega, solicitudes perdidas, CSV filtrable por fechas en API |
 | Auditoría | Antes/después y actor transaccionales, historial inmutable, protección DB de contratos aceptados |
@@ -25,9 +27,9 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Recuperación | pg_dump/pg_restore real a base nueva verificado; scripts Compose y procedimiento documentados |
 
 ## Evidencias ejecutadas
-- Backend actualizado (Debug): **52 pruebas aprobadas**, 0 fallidas, 0 omitidas; 30 de dominio + 22 de integración PostgreSQL/PostGIS. La última verificación Release anterior fue de 41 pruebas.
+- Backend actualizado (Debug): **58 pruebas aprobadas**, 0 fallidas, 0 omitidas; 33 de dominio + 25 de integración PostgreSQL/PostGIS. La última verificación Release anterior fue de 41 pruebas.
 - Frontend: TypeScript/build Vite correctos y **4 pruebas Vitest aprobadas**.
-- Navegador: **3 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; incluye confirmación, custodia, expediente con evidencia/resolución/compensación, reversión de gasto, documentos legales/carta de porte/aceptación. Capturas claro/oscuro/móvil inspeccionadas en la base inicial.
+- Navegador: **4 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; incluye confirmación, custodia, expedientes/compensaciones, reversión, documentos/carta/aceptación, ruta, recepción GPS, aviso/acuse y alta/revocación de dispositivo. Capturas claro/oscuro/móvil inspeccionadas en la base inicial.
 - PostgreSQL portable 17.12, PostGIS 3.7.0; SDK local 10.0.404. Dependencias .NET 10.0.15 / Npgsql 10.0.4.
 - Respaldo/restauración: conteos de pedidos, clientes, cotizaciones y auditoría coincidentes; PostGIS operativo en base restaurada.
 - Vite emite dos avisos de anotaciones PURE en la dependencia SignalR; no impiden compilación.
@@ -37,8 +39,8 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 - Clientes: múltiples contactos/direcciones, historial dedicado en UI y gestión empresarial ampliada.
 - Repartidores/disponibilidad: horarios recurrentes, edición/cancelación auditable de reservas/bloqueos,
   reasignación y ampliación de capacidad con revalidación contractual.
-- Rutas: proveedor real de navegación/tráfico, posición del repartidor y evaluación algorítmica de compatibilidad/seguridad/rentabilidad.
-- GPS: recepción autenticada, almacenamiento, detección de detenciones/desvíos/aproximación/pérdida/restablecimiento, deduplicación y notificación durable.
+- Rutas: conectar un proveedor externo real de mapas/navegación/tráfico; mientras tanto se exige información verificada por operador.
+- GPS: pruebas de campo con dispositivo físico e integración Android futura; el ingreso y procesamiento están implementados y verificados con telemetría de prueba.
 - Custodia: almacenamiento, constancias y expediente legal implementados; análisis antimalware pendiente antes de producción.
 - Legal: validación profesional de textos, identidad, firma y validez de los mecanismos de aceptación. El flujo técnico permanece en modo borrador.
 - Finanzas: futura integración tributaria externa. Las mediciones actuales son declaraciones operativas con fuente, no telemetría automática; no incluye conciliación bancaria.
@@ -48,16 +50,16 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 
 ## Bloqueos reales y límites
 - Docker ausente; validar Compose en un equipo con motor instalado.
-- Faltan proveedor/credenciales de mapas y decisiones de almacenamiento/notificaciones; no se contrataron servicios.
+- Faltan proveedor/credenciales de mapas y canales externos de notificación; no se contrataron servicios. Evidencias privadas en PostgreSQL y avisos durables en panel ya operativos.
 - Límites físicos, seguro, impuestos y contratos requieren validación externa antes de operar comercialmente.
 - Geografía, horarios y distancias deben ser ingresados/verificados por el operador; no se precargaron polígonos oficiales supuestos.
-- Catálogos/libro tienen límites explícitos de consulta; no asumir escala masiva. API interna con capacidad externa limitada a aceptación de un expediente; todavía sin acceso general de clientes ni dispositivos.
+- Catálogos/libro tienen límites explícitos de consulta; no asumir escala masiva. Acceso externo limitado a aceptación de un expediente o telemetría autenticada por dispositivo; sin portal público general.
 - `.local` contiene exclusivamente desarrollo y registros E2E identificados. No subirlo a Git.
 
 ## Punto exacto de continuación
 **Trabajo activo: completar el resto del objetivo original, sin detenerse en este bloque.**
-Próximo bloque: recepción GPS autenticada, eventos persistidos, detección por precisión/estado y notificaciones durables.
-Después: evaluación de rutas, contactos/horarios y reportes/configuración.
-Custodia, vehículos, expedientes, rentabilidad y documentación legal técnica tienen migraciones aplicadas en desarrollo y verificación real.
+Próximo bloque: contactos/direcciones e historial de clientes, gestión auditable de horarios/bloqueos y capacidad.
+Después: filtros/reportes/configuración general, ciclo de vida de accesos y verificación final de fase 1.
+Custodia, vehículos, expedientes, rentabilidad, documentación legal, GPS y rutas tienen migraciones aplicadas en desarrollo y verificación real.
 
 No ampliar el flujo comercial ni afirmar cumplimiento legal hasta resolver la lista pendiente.

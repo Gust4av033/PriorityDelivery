@@ -68,6 +68,7 @@ export interface Cargo {
   seal: string | null;
 }
 export interface Order {
+  beforeIncident: Status | null;
   vehicleId?: string | null;
   id: string;
   reference: string;

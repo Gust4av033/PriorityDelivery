@@ -52,6 +52,14 @@ Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visu
 - Constancia interna exige evidencia del mismo pedido. El secreto del token no aparece en auditoría ni idempotencia.
 - Navegador: crear versiones legales, emitir carta, descargar/verificar HTML y registrar aceptación documentada.
 
+## GPS y rutas
+- Señales continuas y precisas: detención/prolongada/movimiento; muestras imprecisas, tardías, con brechas o de otra etapa no crean falsas detenciones.
+- Desvío sostenido, recuperación de ruta, aproximación única por etapa y pérdida/restablecimiento sin duplicados.
+- Autenticación y pedido asignado; revocación, UUID/secuencias reutilizadas, fechas futuras y reintentos.
+- Avisos persisten entre contextos/reinicios del procesador; acuse por usuario, sin ocultarlos a los demás.
+- Ruta exige ubicación, geometría coherente, ventana compatible y aceptación expresa de margen negativo; contrato original inmutable.
+- Navegador: revaloración manual de ruta, recepción de telemetría de prueba, aviso y acuse; alta/revocación de dispositivo.
+
 ## Recuperación
 Respaldar en formato custom, restaurar en base nueva, comparar pedidos/clientes/cotizaciones/auditoría
 y confirmar extensión PostGIS. Los scripts Compose deben comprobarse también en un equipo con Docker.

@@ -83,14 +83,25 @@ La reserva se valida transaccionalmente. `availabilityConfirmed` obligatorio par
 Hub `/hubs/operations`, cookie interna autenticada. Evento `operations.changed {at}` invalida caché del consumidor.
 Es una señal de recarga; puede perderse y no es una confirmación de negocio. La respuesta REST es autoritativa.
 
-## Android y portal público: contratos propuestos, todavía NO disponibles
-- Telemetría propuesta: `packages/contracts/telemetry.v1.schema.json`; eventos UUID por dispositivo, UTC,
-  precisión/velocidad/rumbo, secuencia y pedido opcional. No publicar un endpoint hasta añadir identidad del dispositivo,
-  autorización por repartidor/asignación, deduplicación persistente, manejo de eventos tardíos y detección real.
+## GPS y rutas disponibles para integración
+- `GET/POST /tracking/devices`, `POST /tracking/devices/{id}/revoke`: lectura interna; alta/revocación administrativa.
+  Token hexadecimal de 32 bytes aleatorios, generado por consumidor y almacenado solo como hash.
+- `POST /integrations/telemetry/{deviceId}`: esquema `packages/contracts/telemetry.v1.schema.json`, Bearer y
+  `Idempotency-Key` UUID, sin cookie ni CSRF. Identidad vinculada al repartidor; pedido opcional debe estar asignado
+  y activo. Se procesa para todos los servicios activos del repartidor. Secuencia persistente por dispositivo.
+  Captura hasta 24 h atrás/30 s adelante; >2 min o fuera de orden se conserva como tardía sin alterar detección viva.
+  Límite 300 solicitudes/minuto/IP. Conservar UUID y cuerpo para reintentar; `duplicate` identifica recepción previa.
+- `GET /orders/{id}/tracking`: último estado y hasta 200 avisos; `GET /notifications?unread=&page=`: páginas de 50.
+- `POST /notifications/{id}/acknowledge`: lectura personal durable; no cambia la constancia ni envía mensajes externos.
+- `GET /orders/{id}/route-evaluation?courierId=`: posición, capacidad y compromisos; la confirmación revalida capacidad.
+- `GET/POST /orders/{id}/routes`: geometría `[lng,lat]`, estimaciones y revisión manual; historial inmutable,
+  guarda evaluación y revalida versión, ventana, exclusividad, vehículo, ubicación y margen.
+
+## Android y portal público: interfaces reservadas
 - Portal: identidad propia, aislamiento por cliente, cotización/aceptación con versión contractual aprobada;
   seguimiento con token limitado al pedido, expirable y revocable. Nunca dar roles internos a clientes.
 - Evidencias: upload privado con límites MIME/tamaño, hash, versión, actor, autorización por recurso;
   descarga autenticada con auditoría ya implementados para roles internos. Android/portal deberán agregar políticas
   de propietario/asignación; no reutilizar roles internos. Ningún directorio público ni URLs permanentes.
-- Navegación: `INavigationProvider.EstimateAsync` devuelve distancia/minutos/proveedor/hora. Sin proveedor,
-  las estimaciones existentes son explícitamente manuales; no hay tráfico inferido.
+- Navegación: `INavigationProvider`, `IMapProvider` e `ITrafficProvider` son contratos desacoplados. Sin proveedor,
+  las estimaciones y geometrías existentes son explícitamente manuales; no hay tráfico inferido.
