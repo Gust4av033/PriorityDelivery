@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Custody } from './Custody';
 import { Incidents, OrderMeasurements } from './Incidents';
+import { OrderLegal } from './Legal';
 import { api, date, localInput, money, utc } from './api';
 import {
   Badge,
@@ -720,6 +721,7 @@ function OrderDetail({
         )}
       </section>
       <Custody order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      <OrderLegal order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
       <Incidents order={o} revision={revision} refresh={refresh} canOperate={canOperate} isAdmin={isAdmin} />
       <OrderMeasurements order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
       {editing && (

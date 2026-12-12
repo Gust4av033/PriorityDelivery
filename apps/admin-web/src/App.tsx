@@ -5,6 +5,7 @@ import { Empty, ErrorBox, Field, Form, Loading, Table, useData, val } from './co
 import { Orders } from './Orders';
 import { Vehicles } from './Vehicles';
 import { Incidents } from './Incidents';
+import { LegalDocuments } from './Legal';
 import { CatalogPage, Availability, Tariffs, Coverage, Finance, Audit, Users } from './Management';
 import { modes, type Dashboard, type User } from './types';
 
@@ -15,6 +16,7 @@ type Page =
   | 'couriers'
   | 'vehicles'
   | 'incidents'
+  | 'legal'
   | 'availability'
   | 'tariffs'
   | 'coverage'
@@ -32,6 +34,7 @@ const pages: { id: Page; label: string; icon: string; group: string; admin?: boo
   { id: 'tariffs', label: 'Tarifas', icon: '≡', group: 'ADMINISTRACIÓN' },
   { id: 'coverage', label: 'Cobertura', icon: '◇', group: 'ADMINISTRACIÓN' },
   { id: 'finance', label: 'Finanzas', icon: '$', group: 'ADMINISTRACIÓN' },
+  { id: 'legal', label: 'Documentos legales', icon: '§', group: 'ADMINISTRACIÓN' },
   { id: 'audit', label: 'Auditoría', icon: '⊙', group: 'ADMINISTRACIÓN', admin: true },
   { id: 'users', label: 'Accesos', icon: '⚿', group: 'ADMINISTRACIÓN', admin: true },
 ];
@@ -291,6 +294,7 @@ export default function App() {
           {page === 'tariffs' && <Tariffs {...props} />}
           {page === 'coverage' && <Coverage {...props} />}
           {page === 'finance' && <Finance {...props} />}
+          {page === 'legal' && <LegalDocuments {...props} />}
           {page === 'audit' && <Audit {...props} />}
           {page === 'users' && <Users />}
           <footer className="page-footer">

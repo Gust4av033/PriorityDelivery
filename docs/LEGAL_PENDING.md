@@ -2,6 +2,9 @@
 
 Todos los textos y snapshots actuales son **borradores operativos**. El registro de un nombre por un operador
 no prueba por sí solo una aceptación electrónica válida. No se afirma cumplimiento jurídico, fiscal ni de seguros.
+El sistema conserva documentos/expedientes inmutables, carta de porte imprimible y constancias con evidencia o token
+de un uso. La posesión del token y el nombre declarado no equivalen a identidad verificada ni firma certificada.
+Los textos reales se ingresan para revisión; no se incorporaron cláusulas legales predeterminadas.
 
 Validar con profesionales en El Salvador:
 - Naturaleza del servicio, permisos/registro necesarios y documentación de transporte/carta de porte.

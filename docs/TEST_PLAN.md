@@ -45,6 +45,13 @@ Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visu
 - Reversiones compensan el importe en reportes; mediciones sin fuente, antes del cierre o con versión obsoleta se rechazan.
 - Navegador: abrir caso, vincular evidencia, resolver, compensar y comprobar Finanzas; revertir costo de vehículo.
 
+## Documentos y aceptación
+- Expedientes y documentos originales protegidos frente a modificación/borrado SQL; cambio de ETA no altera el snapshot.
+- Carta de porte contiene el pedido correcto, aviso de borrador y texto escapado frente a HTML/script suministrado.
+- Tokens ligados a un expediente, con rechazo de versión incorrecta, revocación y consumo; reintentos no duplican aceptación.
+- Constancia interna exige evidencia del mismo pedido. El secreto del token no aparece en auditoría ni idempotencia.
+- Navegador: crear versiones legales, emitir carta, descargar/verificar HTML y registrar aceptación documentada.
+
 ## Recuperación
 Respaldar en formato custom, restaurar en base nueva, comparar pedidos/clientes/cotizaciones/auditoría
 y confirmar extensión PostGIS. Los scripts Compose deben comprobarse también en un equipo con Docker.

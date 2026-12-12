@@ -6,6 +6,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': { target: 'http://127.0.0.1:5080' },
+      '/integrations': { target: 'http://127.0.0.1:5080' },
       '/hubs': { target: 'http://127.0.0.1:5080', ws: true },
       '/openapi': { target: 'http://127.0.0.1:5080' },
     },

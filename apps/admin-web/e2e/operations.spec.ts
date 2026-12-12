@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { localInput } from '../src/api';
 test.beforeEach(async ({ page }) => {
   test.skip(
@@ -16,6 +17,20 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   const suffix = Date.now();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.getByRole('button', { name: 'Documentos legales', exact: true }).click();
+  for (const [kind, title] of [
+    ['Terms', `Condiciones E2E ${suffix}`],
+    ['Privacy', `Privacidad E2E ${suffix}`],
+  ]) {
+    await page.getByRole('button', { name: 'Nueva versión legal', exact: true }).click();
+    await page.getByLabel('Tipo de documento').selectOption(kind);
+    await page.getByLabel('Título del documento').fill(title);
+    await page
+      .getByLabel('Texto del borrador')
+      .fill('BORRADOR DE PRUEBA E2E. Sin uso comercial. <script>prueba</script>');
+    await page.getByRole('button', { name: 'Guardar versión legal', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+  }
   await page.getByRole('button', { name: 'Cobertura', exact: true }).click();
   await page.getByRole('button', { name: 'Nueva zona' }).click();
   const zoneDialog = page.getByRole('dialog');
@@ -183,6 +198,37 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await caseDialog.getByRole('button', { name: 'Registrar compensación pagada' }).click();
   await expect(caseDialog.getByText('Compensación registrada en Finanzas:', { exact: false })).toBeVisible();
   await caseDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByText('Emitir expediente y carta de porte', { exact: true }).click();
+  await page.getByLabel('Versión de condiciones generales').selectOption(
+    (await page
+      .getByLabel('Versión de condiciones generales')
+      .locator('option')
+      .filter({ hasText: `Condiciones E2E ${suffix}` })
+      .getAttribute('value')) as string,
+  );
+  await page.getByLabel('Versión de privacidad').selectOption(
+    (await page
+      .getByLabel('Versión de privacidad')
+      .locator('option')
+      .filter({ hasText: `Privacidad E2E ${suffix}` })
+      .getAttribute('value')) as string,
+  );
+  await page.getByLabel('Motivo de emisión del expediente').fill('Carta de porte de prueba');
+  await page.getByRole('button', { name: 'Emitir expediente de borrador', exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Descargar carta de porte', exact: true }).click();
+  const download = await downloaded;
+  const html = await readFile((await download.path())!, 'utf8');
+  expect(html).toContain('BORRADOR');
+  expect(html).toContain('&lt;script&gt;');
+  expect(html).not.toContain('<script>');
+  await page.getByRole('button', { name: 'Ver expediente legal', exact: true }).click();
+  await page.getByLabel('Persona que acepta el documento').fill('Aceptante E2E');
+  await page.getByLabel('Evidencia de aceptación').selectOption({ index: 1 });
+  await page.getByLabel('Referencia y alcance de la constancia').fill('Constancia documental solo de prueba');
+  await page.getByRole('button', { name: 'Registrar constancia documentada' }).click();
+  await expect(page.getByRole('heading', { name: 'Constancia de aceptación', exact: true })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Finanzas', exact: true }).click();
   await expect(page.getByRole('cell').filter({ hasText: `Pago E2E ${suffix}` })).toBeVisible();
   expect(errors).toEqual([]);
@@ -197,6 +243,7 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
     'Tarifas',
     'Cobertura',
     'Finanzas',
+    'Documentos legales',
     'Auditoría',
     'Accesos',
   ]) {

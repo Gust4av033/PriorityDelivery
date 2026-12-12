@@ -29,11 +29,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
     public DbSet<CaseEvidence> CaseEvidence => Set<CaseEvidence>();
     public DbSet<OrderMeasurement> OrderMeasurements => Set<OrderMeasurement>();
+    public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();
+    public DbSet<LegalDossier> LegalDossiers => Set<LegalDossier>();
+    public DbSet<LegalAcceptance> LegalAcceptances => Set<LegalAcceptance>();
+    public DbSet<LegalAcceptanceChallenge> LegalAcceptanceChallenges => Set<LegalAcceptanceChallenge>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
         b.HasPostgresExtension("postgis");
+        b.Entity<LegalDocument>().HasIndex(x => new { x.Kind, x.Revision }).IsUnique();
+        b.Entity<LegalDossier>().HasIndex(x => new { x.OrderId, x.Revision }).IsUnique();
+        b.Entity<LegalAcceptance>().HasIndex(x => x.DossierId).IsUnique();
+        b.Entity<LegalAcceptanceChallenge>().HasIndex(x => x.TokenHash).IsUnique();
         b.Entity<IncidentCase>().HasIndex(x => new { x.OrderId, x.Status });
         b.Entity<CaseEvidence>().HasIndex(x => new { x.CaseId, x.EvidenceId }).IsUnique();
         b.Entity<LedgerEntry>().HasIndex(x => x.ReversesEntryId).IsUnique();
@@ -55,6 +63,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
                 if (property.ClrType == typeof(string)) property.SetMaxLength(property.Name.EndsWith("Json") || property.Name == "ConditionsSnapshot" ? 50000 : 2000);
             }
         }
+        b.Entity<LegalDocument>().Property(x => x.Body).HasMaxLength(12000);
         b.Entity<DeliveryOrder>().Property(x => x.Pickup).HasColumnType("geometry(Point,4326)");
         b.Entity<DeliveryOrder>().Property(x => x.Destination).HasColumnType("geometry(Point,4326)");
         b.Entity<CoverageZone>().Property(x => x.Boundary).HasColumnType("geometry(Polygon,4326)");
@@ -80,7 +89,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
                     property.CurrentValue = new DateTimeOffset(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
             if (entry.State == EntityState.Deleted) throw new RuleViolation("No se permite eliminar registros operativos.");
             if (entry.Entity is AuditEntry or IdempotencyRecord) continue;
-            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement)
+            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement or LegalDocument or LegalDossier or LegalAcceptance)
                 throw new RuleViolation("El registro es inmutable; agregue una nueva versión o movimiento.");
             if (entry.State == EntityState.Modified) entry.Entity.Version++;
             var fields = entry.Properties.Where(p => entry.State == EntityState.Added || p.IsModified)
@@ -89,5 +98,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
         }
         return base.SaveChangesAsync(cancellationToken);
     }
-    private static object? AuditValue(object? value) => value is Geometry geometry ? geometry.AsText() : value;
+    private static object? AuditValue(object? value) => value switch
+    {
+        Geometry geometry => geometry.AsText(),
+        string text when text.Length > 8000 => new { Length = text.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))), OriginalRetainedInRecord = true },
+        _ => value
+    };
 }

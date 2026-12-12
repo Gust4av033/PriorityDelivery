@@ -39,6 +39,7 @@ builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.N
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
+    o.AddPolicy("legal-capability", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("login", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddSignalR(); builder.Services.AddScoped<Commands>(); builder.Services.AddOpenApi(); builder.Services.AddProblemDetails();
@@ -105,6 +106,7 @@ app.MapPost("/api/auth/logout", async (SignInManager<IdentityUser> signIn) => { 
 app.MapGet("/api/auth/me", (HttpContext ctx) => new { email = ctx.User.Identity!.Name, roles = ctx.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(x => x.Value) }).RequireAuthorization("Read");
 var api = app.MapGroup("/api").RequireAuthorization("Read");
 api.MapCatalog(); api.MapOrders(); api.MapReporting(); api.MapCustody(); api.MapVehicles(); api.MapIncidents(); api.MapProfitability();
+api.MapLegal(app);
 api.MapPost("/users", (UserRequest r, UserManager<IdentityUser> users, AppDbContext db, Commands cmd, HttpContext ctx) => cmd.Run(r, async () =>
 {
     TariffRules.Require(r.Role is "Admin" or "Dispatcher" or "Reader" && System.Net.Mail.MailAddress.TryCreate(r.Email, out _) && r.Email.Length <= 254, "Rol o correo inválido.");

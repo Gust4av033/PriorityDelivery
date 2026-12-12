@@ -65,6 +65,20 @@ La reserva se valida transaccionalmente. `availabilityConfirmed` obligatorio par
 - `GET /reports/profitability[.csv]?from=&to=`: cohorte por creación de pedido, movimientos asociados de toda su vida;
   métricas por hora/km opcionales según mediciones declaradas. Máximo 10.000 pedidos por exportación.
 
+## Documentos legales (borradores)
+- `GET/POST /legal/documents`: condiciones/privacidad inmutables, versión por tipo; creación solo administrador.
+- `GET/POST /orders/{orderId}/legal`: listado/emisión de expediente con `orderVersion`, `termsId`, `privacyId`, `reason`.
+- `GET /orders/{orderId}/legal/{id}/waybill`: descarga HTML imprimible, datos escapados, hash comprobado y acceso auditado.
+- `POST /orders/{orderId}/legal/{id}/acceptance`: constancia interna con persona, método, evidencia del pedido y notas.
+- `POST /orders/{orderId}/legal/{id}/challenges`: token aleatorio hexadecimal de 32 bytes generado por consumidor,
+  vencimiento UTC máximo siete días. El servidor no devuelve ni almacena el secreto; conservarlo fuera de logs/URLs.
+- `POST /legal/challenges/{id}/revoke`: versión y motivo; emitir otro token revoca el anterior del expediente.
+- `GET /integrations/legal-acceptance/{challengeId}`: `Authorization: Bearer <token>`, acceso únicamente a esa versión.
+- `POST` en esa misma ruta: `Idempotency-Key` UUID y `{dossierSha256, personName, termsAccepted, privacyAcknowledged}`.
+  Autorización por token (sin cookie ni CSRF); huella exacta y ambos indicadores obligatorios. Reintentar con igual clave
+  devuelve la constancia original. Otro intento después del uso se rechaza. Límite 60 solicitudes/minuto/IP.
+  Identidad declarada, no firma certificada. El portal público sigue reservado y no se creó una pantalla de cliente.
+
 ## SignalR
 Hub `/hubs/operations`, cookie interna autenticada. Evento `operations.changed {at}` invalida caché del consumidor.
 Es una señal de recarga; puede perderse y no es una confirmación de negocio. La respuesta REST es autoritativa.

@@ -17,6 +17,7 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Custodia y evidencias | PNG/JPEG/PDF privados, integridad SHA-256, descarga auditada por pedido, códigos vencibles de un uso y constancias obligatorias por etapa |
 | Vehículos | Perfiles, capacidad física, asignación, odómetro, combustible, mantenimiento, costos e historial; bloqueos al confirmar e incidencias por avería |
 | Incidencias/reclamaciones | Expedientes paginados por pedido/estado, causa, responsable, evidencias vinculadas, resolución, historial y compensación única |
+| Documentación legal técnica | Condiciones/privacidad versionadas, expediente inmutable por pedido, carta de porte imprimible, constancias con evidencia y aceptación por token limitado; todo permanece borrador |
 | Finanzas | Libro inmutable, reversiones auditables, costos de vehículo, compensaciones y rentabilidad por pedido/hora/km con mediciones declaradas versionadas |
 | Dashboard/reportes | Métricas de registros reales, demanda horaria, cumplimiento de entrega, solicitudes perdidas, CSV filtrable por fechas en API |
 | Auditoría | Antes/después y actor transaccionales, historial inmutable, protección DB de contratos aceptados |
@@ -24,9 +25,9 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 | Recuperación | pg_dump/pg_restore real a base nueva verificado; scripts Compose y procedimiento documentados |
 
 ## Evidencias ejecutadas
-- Backend actualizado (Debug): **48 pruebas aprobadas**, 0 fallidas, 0 omitidas; 30 de dominio + 18 de integración PostgreSQL/PostGIS. La última verificación Release anterior fue de 41 pruebas.
+- Backend actualizado (Debug): **52 pruebas aprobadas**, 0 fallidas, 0 omitidas; 30 de dominio + 22 de integración PostgreSQL/PostGIS. La última verificación Release anterior fue de 41 pruebas.
 - Frontend: TypeScript/build Vite correctos y **4 pruebas Vitest aprobadas**.
-- Navegador: **3 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; incluye confirmación, custodia, expediente con evidencia/resolución/compensación y reversión de gasto de vehículo. Capturas claro/oscuro/móvil inspeccionadas en la base inicial.
+- Navegador: **3 pruebas Playwright aprobadas** en Chromium, API y PostgreSQL reales; incluye confirmación, custodia, expediente con evidencia/resolución/compensación, reversión de gasto, documentos legales/carta de porte/aceptación. Capturas claro/oscuro/móvil inspeccionadas en la base inicial.
 - PostgreSQL portable 17.12, PostGIS 3.7.0; SDK local 10.0.404. Dependencias .NET 10.0.15 / Npgsql 10.0.4.
 - Respaldo/restauración: conteos de pedidos, clientes, cotizaciones y auditoría coincidentes; PostGIS operativo en base restaurada.
 - Vite emite dos avisos de anotaciones PURE en la dependencia SignalR; no impiden compilación.
@@ -38,8 +39,8 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
   reasignación y ampliación de capacidad con revalidación contractual.
 - Rutas: proveedor real de navegación/tráfico, posición del repartidor y evaluación algorítmica de compatibilidad/seguridad/rentabilidad.
 - GPS: recepción autenticada, almacenamiento, detección de detenciones/desvíos/aproximación/pérdida/restablecimiento, deduplicación y notificación durable.
-- Custodia: almacenamiento y constancias implementados; falta vincular el expediente legal y análisis antimalware antes de producción.
-- Legal: versiones de documentos, carta de porte, privacidad y aceptación electrónica profesionalmente validada.
+- Custodia: almacenamiento, constancias y expediente legal implementados; análisis antimalware pendiente antes de producción.
+- Legal: validación profesional de textos, identidad, firma y validez de los mecanismos de aceptación. El flujo técnico permanece en modo borrador.
 - Finanzas: futura integración tributaria externa. Las mediciones actuales son declaraciones operativas con fuente, no telemetría automática; no incluye conciliación bancaria.
 - Seguridad: MFA, revocación/recuperación/cambio de contraseñas, acceso por recurso externo, rol DB sin DDL, claves cifradas y hardening productivo.
 - Reportes/configuración: más reportes, filtros UI de dashboard/CSV, paginación completa de catálogos, notificaciones y ajustes generales separados.
@@ -50,13 +51,13 @@ Rama: `feature/foundation-admin`. Entrega parcial operativa de fase 1, **no list
 - Faltan proveedor/credenciales de mapas y decisiones de almacenamiento/notificaciones; no se contrataron servicios.
 - Límites físicos, seguro, impuestos y contratos requieren validación externa antes de operar comercialmente.
 - Geografía, horarios y distancias deben ser ingresados/verificados por el operador; no se precargaron polígonos oficiales supuestos.
-- Catálogos/libro tienen límites explícitos de consulta; no asumir escala masiva. API interna, sin acceso de clientes ni dispositivos.
+- Catálogos/libro tienen límites explícitos de consulta; no asumir escala masiva. API interna con capacidad externa limitada a aceptación de un expediente; todavía sin acceso general de clientes ni dispositivos.
 - `.local` contiene exclusivamente desarrollo y registros E2E identificados. No subirlo a Git.
 
 ## Punto exacto de continuación
 **Trabajo activo: completar el resto del objetivo original, sin detenerse en este bloque.**
-Próximo bloque: expediente legal, documentos versionados, carta de porte y aceptación electrónica de borradores.
-Después: seguimiento GPS, rutas, contactos/horarios y reportes/configuración.
-Custodia, vehículos, expedientes y rentabilidad tienen migraciones aplicadas en desarrollo y verificación real.
+Próximo bloque: recepción GPS autenticada, eventos persistidos, detección por precisión/estado y notificaciones durables.
+Después: evaluación de rutas, contactos/horarios y reportes/configuración.
+Custodia, vehículos, expedientes, rentabilidad y documentación legal técnica tienen migraciones aplicadas en desarrollo y verificación real.
 
 No ampliar el flujo comercial ni afirmar cumplimiento legal hasta resolver la lista pendiente.

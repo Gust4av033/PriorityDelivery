@@ -68,6 +68,17 @@ Las lecturas de odómetro no retroceden. Combustible, mantenimiento y gastos gen
 en la misma transacción. Un cambio a fuera de servicio registra incidencia en sus compromisos activos.
 No reducir capacidad ni cambiar el vehículo de un repartidor con pedidos comprometidos sin resolverlos primero.
 
+## Documentos y aceptación
+Condiciones generales y privacidad tienen versiones inmutables y huella SHA-256. Todas siguen identificadas
+como borradores, incluso si se registra una referencia de revisión. No se cargan cláusulas inventadas.
+Un expediente se emite sobre un pedido confirmado y conserva su cotización aceptada, remitente/destinatario,
+mercancía, ventanas, ETA original y constancias de custodia al momento de emisión. Nueva información requiere
+otra versión; no se reescriben originales. La carta de porte es HTML imprimible y escapado, descargado con auditoría.
+La aceptación documentada exige evidencia privada del mismo pedido. La integración electrónica exige un token
+aleatorio de 256 bits, vencible, revocable y de un uso, ligado al expediente y su huella exacta. Solo se guarda
+su hash; el secreto lo genera el consumidor. Ambas vías registran declaraciones, sin certificar identidad o validez
+jurídica. La aceptación de un borrador no habilita operación comercial ni modifica el contrato operativo aceptado.
+
 ## Finanzas y métricas
 Los expedientes de incidencia/reclamación guardan causa, responsable, evidencia del mismo pedido e historial.
 Cerrar requiere causa, responsable y resolución. Suspender un servicio conserva su reserva; resolver un expediente
