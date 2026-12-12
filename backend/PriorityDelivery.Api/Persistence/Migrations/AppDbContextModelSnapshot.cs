@@ -298,6 +298,73 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.ToTable("CapacitySlots");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.CaseEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseId");
+
+                    b.ToTable("CaseEvents");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.CaseEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EvidenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvidenceId");
+
+                    b.HasIndex("CaseId", "EvidenceId")
+                        .IsUnique();
+
+                    b.ToTable("CaseEvidence");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Courier", b =>
                 {
                     b.Property<Guid>("Id")
@@ -801,6 +868,63 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.ToTable("Idempotency");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.IncidentCase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid?>("CompensationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Resolution")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Responsible")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompensationId");
+
+                    b.HasIndex("OrderId", "Status");
+
+                    b.ToTable("Cases");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.LedgerEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -830,6 +954,9 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ReversesEntryId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("VehicleId")
                         .HasColumnType("uuid");
 
@@ -840,6 +967,9 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OrderId");
+
+                    b.HasIndex("ReversesEntryId")
+                        .IsUnique();
 
                     b.HasIndex("VehicleId");
 
@@ -883,6 +1013,53 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.HasIndex("OrderId", "CreatedAt");
 
                     b.ToTable("OrderEvents");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderMeasurement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DistanceKm")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("OperatingMinutes")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SupersedesId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupersedesId")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId", "CreatedAt");
+
+                    b.ToTable("OrderMeasurements");
                 });
 
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Quote", b =>
@@ -1155,6 +1332,36 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Navigation("Courier");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.CaseEvent", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.IncidentCase", "Case")
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Case");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.CaseEvidence", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.IncidentCase", "Case")
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PriorityDelivery.Api.Domain.Evidence", "Evidence")
+                        .WithMany()
+                        .HasForeignKey("EvidenceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Case");
+
+                    b.Navigation("Evidence");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Courier", b =>
                 {
                     b.HasOne("PriorityDelivery.Api.Domain.Vehicle", "Vehicle")
@@ -1246,11 +1453,34 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Navigation("Order");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.IncidentCase", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.LedgerEntry", "Compensation")
+                        .WithMany()
+                        .HasForeignKey("CompensationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Compensation");
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.LedgerEntry", b =>
                 {
                     b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
                         .WithMany()
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PriorityDelivery.Api.Domain.LedgerEntry", "ReversesEntry")
+                        .WithMany()
+                        .HasForeignKey("ReversesEntryId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PriorityDelivery.Api.Domain.Vehicle", "Vehicle")
@@ -1259,6 +1489,8 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Order");
+
+                    b.Navigation("ReversesEntry");
 
                     b.Navigation("Vehicle");
                 });
@@ -1272,6 +1504,24 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.OrderMeasurement", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.DeliveryOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PriorityDelivery.Api.Domain.OrderMeasurement", "Supersedes")
+                        .WithMany()
+                        .HasForeignKey("SupersedesId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Supersedes");
                 });
 
             modelBuilder.Entity("PriorityDelivery.Api.Domain.Quote", b =>

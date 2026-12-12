@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Profitability } from './Incidents';
 import { api, date, localInput, money, utc } from './api';
 import {
   Check,
@@ -615,6 +616,7 @@ export function Coverage({ revision, refresh, isAdmin }: PageProps) {
   );
 }
 export function Finance({ revision, refresh, isAdmin }: PageProps) {
+  const [reverse, setReverse] = useState<Ledger>();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const range = new URLSearchParams();
@@ -648,14 +650,21 @@ export function Finance({ revision, refresh, isAdmin }: PageProps) {
         {loading && !data ? (
           <Loading />
         ) : data?.length ? (
-          <Table headers={['Fecha', 'Tipo', 'Concepto', 'Importe', 'Pedido']}>
+          <Table headers={['Fecha', 'Tipo', 'Concepto', 'Importe', 'Pedido', '']}>
             {data.map((x) => (
               <tr key={x.id}>
                 <td>{date(x.occurredAt)}</td>
                 <td>{{ Income: 'Ingreso', Cost: 'Costo', Refund: 'Reembolso' }[x.kind]}</td>
                 <td>{x.description}</td>
-                <td className="mono">{money(x.amount)}</td>
+                <td className="mono">{money(x.signedAmount)}</td>
                 <td className="mono">{x.orderId ?? 'General'}</td>
+                <td>
+                  {x.reversesEntryId
+                    ? 'Reversión'
+                    : x.reversed
+                      ? 'Revertido'
+                      : isAdmin && <button onClick={() => setReverse(x)}>Revertir</button>}
+                </td>
               </tr>
             ))}
           </Table>
@@ -663,6 +672,32 @@ export function Finance({ revision, refresh, isAdmin }: PageProps) {
           <Empty />
         )}
       </section>
+      <Profitability range={range.toString()} revision={revision} />
+      {reverse && (
+        <Modal title="Revertir movimiento" onClose={() => setReverse(undefined)}>
+          <p>
+            {reverse.description} · {money(reverse.amount)}
+          </p>
+          <p className="fine">
+            Se conservará el original y se registrará el importe opuesto en la fecha actual. Para sustituirlo,
+            registra después un movimiento nuevo.
+          </p>
+          <Form
+            label="Confirmar reversión"
+            onDone={() => {
+              setReverse(undefined);
+              refresh();
+            }}
+            onSubmit={(f, key) =>
+              api(`/ledger/${reverse.id}/reverse`, { reason: val(f, 'reason') }, 'POST', key)
+            }
+          >
+            <Field label="Motivo de reversión">
+              <input name="reason" required maxLength={1000} />
+            </Field>
+          </Form>
+        </Modal>
+      )}
       {open && (
         <Modal title="Registrar movimiento financiero" onClose={() => setOpen(false)}>
           <Form

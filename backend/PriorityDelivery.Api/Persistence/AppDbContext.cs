@@ -25,11 +25,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     public DbSet<CustodyReceipt> CustodyReceipts => Set<CustodyReceipt>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehicleLog> VehicleLogs => Set<VehicleLog>();
+    public DbSet<IncidentCase> Cases => Set<IncidentCase>();
+    public DbSet<CaseEvent> CaseEvents => Set<CaseEvent>();
+    public DbSet<CaseEvidence> CaseEvidence => Set<CaseEvidence>();
+    public DbSet<OrderMeasurement> OrderMeasurements => Set<OrderMeasurement>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
         b.HasPostgresExtension("postgis");
+        b.Entity<IncidentCase>().HasIndex(x => new { x.OrderId, x.Status });
+        b.Entity<CaseEvidence>().HasIndex(x => new { x.CaseId, x.EvidenceId }).IsUnique();
+        b.Entity<LedgerEntry>().HasIndex(x => x.ReversesEntryId).IsUnique();
+        b.Entity<OrderMeasurement>().HasIndex(x => x.SupersedesId).IsUnique();
+        b.Entity<OrderMeasurement>().HasIndex(x => new { x.OrderId, x.CreatedAt });
         b.Entity<Vehicle>().HasIndex(x => x.Plate).IsUnique();
         b.Entity<Courier>().HasIndex(x => x.VehicleId).IsUnique().HasFilter("\"VehicleId\" IS NOT NULL");
         b.Entity<VehicleLog>().HasIndex(x => new { x.VehicleId, x.OccurredAt });
@@ -71,7 +80,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
                     property.CurrentValue = new DateTimeOffset(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
             if (entry.State == EntityState.Deleted) throw new RuleViolation("No se permite eliminar registros operativos.");
             if (entry.Entity is AuditEntry or IdempotencyRecord) continue;
-            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog)
+            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement)
                 throw new RuleViolation("El registro es inmutable; agregue una nueva versión o movimiento.");
             if (entry.State == EntityState.Modified) entry.Entity.Version++;
             var fields = entry.Properties.Where(p => entry.State == EntityState.Added || p.IsModified)

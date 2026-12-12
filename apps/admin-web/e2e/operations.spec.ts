@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
 });
 test('crea cliente y pedido con persistencia real, cotiza y cambia estado', async ({ page }) => {
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   const suffix = Date.now();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -141,13 +141,11 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
     ).toBeVisible();
   }
   await page.getByText('Adjuntar evidencia privada', { exact: true }).click();
-  await page
-    .getByLabel('Archivo de evidencia')
-    .setInputFiles({
-      name: 'constancia-e2e.pdf',
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('%PDF-1.7\nE2E fixture\n%%EOF'),
-    });
+  await page.getByLabel('Archivo de evidencia').setInputFiles({
+    name: 'constancia-e2e.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.7\nE2E fixture\n%%EOF'),
+  });
   await page.getByLabel('Descripción de la evidencia').fill('Archivo exclusivo de prueba');
   await page.getByRole('button', { name: 'Guardar evidencia' }).click();
   await expect(page.getByRole('link', { name: 'constancia-e2e.pdf ↓' })).toBeVisible();
@@ -165,6 +163,28 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByLabel('Motivo o constancia').fill('Custodia comprobada E2E');
   await page.getByRole('button', { name: 'Registrar cambio de estado' }).click();
   await expect(page.getByText('Recolectado', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Abrir expediente', exact: true }).click();
+  await page.getByLabel('Descripción del caso').fill(`Daño de prueba ${suffix}`);
+  await page.getByRole('button', { name: 'Registrar expediente', exact: true }).click();
+  const caseDialog = page.getByRole('dialog');
+  await expect(caseDialog.getByRole('heading', { name: 'Expediente de incidencia' })).toBeVisible();
+  await caseDialog.getByLabel('Evidencia del pedido').selectOption({ index: 1 });
+  await caseDialog.getByRole('button', { name: 'Vincular evidencia' }).click();
+  await expect(caseDialog.getByRole('link', { name: 'constancia-e2e.pdf', exact: true })).toBeVisible();
+  await caseDialog.getByLabel('Nuevo estado del expediente').selectOption('Resolved');
+  await caseDialog.getByLabel('Causa o resultado de investigación').fill('Causa de prueba');
+  await caseDialog.getByLabel('Responsable de resolución').fill('Responsable E2E');
+  await caseDialog.getByLabel('Resolución', { exact: true }).fill('Compensación de prueba');
+  await caseDialog.getByLabel('Nota de seguimiento').fill('Cierre E2E');
+  await caseDialog.getByRole('button', { name: 'Guardar seguimiento' }).click();
+  await caseDialog.getByText('Registrar compensación', { exact: true }).click();
+  await caseDialog.getByLabel('Compensación USD').fill('1.50');
+  await caseDialog.getByLabel('Motivo y comprobante').fill(`Pago E2E ${suffix}`);
+  await caseDialog.getByRole('button', { name: 'Registrar compensación pagada' }).click();
+  await expect(caseDialog.getByText('Compensación registrada en Finanzas:', { exact: false })).toBeVisible();
+  await caseDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByRole('button', { name: 'Finanzas', exact: true }).click();
+  await expect(page.getByRole('cell').filter({ hasText: `Pago E2E ${suffix}` })).toBeVisible();
   expect(errors).toEqual([]);
 });
 test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({ page }) => {
@@ -172,6 +192,7 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
     'Clientes',
     'Repartidores',
     'Vehículos',
+    'Incidencias',
     'Disponibilidad',
     'Tarifas',
     'Cobertura',
@@ -223,5 +244,19 @@ test('registra vehículo y combustible desde el panel y verifica el costo en fin
   await page.getByRole('button', { name: 'Finanzas', exact: true }).click();
   await expect(
     page.getByRole('cell', { name: `${plate} · Fuel: Combustible ${plate}`, exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('row')
+    .filter({ hasText: `${plate} · Fuel: Combustible ${plate}` })
+    .getByRole('button', { name: 'Revertir', exact: true })
+    .click();
+  await page.getByLabel('Motivo de reversión').fill(`Reversión E2E ${plate}`);
+  await page.getByRole('button', { name: 'Confirmar reversión' }).click();
+  await expect(page.getByRole('cell').filter({ hasText: `Reversión E2E ${plate}` })).toBeVisible();
+  await expect(
+    page
+      .getByRole('row')
+      .filter({ hasText: `${plate} · Fuel: Combustible ${plate}` })
+      .getByRole('cell', { name: 'Revertido', exact: true }),
   ).toBeVisible();
 });

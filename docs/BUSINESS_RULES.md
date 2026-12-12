@@ -69,8 +69,19 @@ en la misma transacción. Un cambio a fuera de servicio registra incidencia en s
 No reducir capacidad ni cambiar el vehículo de un repartidor con pedidos comprometidos sin resolverlos primero.
 
 ## Finanzas y métricas
+Los expedientes de incidencia/reclamación guardan causa, responsable, evidencia del mismo pedido e historial.
+Cerrar requiere causa, responsable y resolución. Suspender un servicio conserva su reserva; resolver un expediente
+no reanuda automáticamente el pedido. Las compensaciones pagadas requieren administrador y generan un único
+reembolso por expediente. Un caso cerrado no admite modificaciones de seguimiento ni nuevas evidencias.
+
 Libro inmutable de ingresos, costos y reembolsos. Ingresos se cuentan al registrar un cobro, nunca al cotizar.
 Margen = ingresos − costos − reembolsos. No es contabilidad fiscal ni facturación autorizada.
+Las correcciones financieras agregan una reversión única del asiento original, con importe opuesto y fecha actual;
+no eliminan el original. La sustitución se registra como un movimiento nuevo. No se revierten reversiones.
+Rentabilidad por pedido: todos sus movimientos, aunque ocurran fuera del intervalo de creación del pedido.
+USD/hora y USD/km usan mediciones finales declaradas con fuente y criterio de reparto en rutas compartidas.
+Sin mediciones se muestran valores ausentes, nunca distancias cotizadas como reales. Las correcciones de medición
+son versiones inmutables. El reporte excluye gastos generales sin pedido; no representa beneficio neto contable.
 Dashboard: cohorte de solicitudes creadas en el intervalo, entregas de esa cohorte dentro de ventana,
 incidencias por evento en el intervalo, solicitudes perdidas marcadas al cancelar, demanda por hora local;
 servicios activos/disponibilidad reflejan el estado actual. Consultas por defecto: últimos 30 días.

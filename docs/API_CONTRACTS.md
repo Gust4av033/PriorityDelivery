@@ -56,6 +56,15 @@ inputs originales, versión tarifaria, expiración y snapshot de condiciones.
 La reserva se valida transaccionalmente. `availabilityConfirmed` obligatorio para Emergencia;
 `coverageConfirmed` para B/C; `routeCompatible` siempre. No existen confirmaciones automáticas.
 
+## Expedientes y rentabilidad
+- `GET /cases?orderId=&status=&page=`: páginas de 50; `POST /cases` abre expediente y puede suspender un servicio activo.
+- `GET/PUT /cases/{id}`: detalle/seguimiento con versión; `POST /cases/{id}/evidence` vincula archivos del mismo pedido.
+- `POST /cases/{id}/compensation`: administrador, expediente resuelto, reembolso único y transaccional.
+- `POST /ledger/{id}/reverse`: administrador, motivo obligatorio; asiento opuesto sin mutar el original.
+- `GET/POST /orders/{id}/measurements`: mediciones finales; `supersedesId` debe ser la última versión para corregir.
+- `GET /reports/profitability[.csv]?from=&to=`: cohorte por creación de pedido, movimientos asociados de toda su vida;
+  métricas por hora/km opcionales según mediciones declaradas. Máximo 10.000 pedidos por exportación.
+
 ## SignalR
 Hub `/hubs/operations`, cookie interna autenticada. Evento `operations.changed {at}` invalida caché del consumidor.
 Es una señal de recarga; puede perderse y no es una confirmación de negocio. La respuesta REST es autoritativa.

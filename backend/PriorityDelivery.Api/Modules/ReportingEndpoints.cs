@@ -13,7 +13,7 @@ public static class ReportingEndpoints
         api.MapGet("/ledger", async (AppDbContext db, DateTimeOffset? from, DateTimeOffset? to) =>
         {
             var (start, end) = Range(from, to);
-            return await db.Ledger.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end).OrderByDescending(x => x.OccurredAt).Take(1000).Select(x => new { x.Id, x.OrderId, x.Kind, x.Amount, x.Description, x.OccurredAt, x.CreatedAt }).ToListAsync();
+            return await db.Ledger.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end).OrderByDescending(x => x.OccurredAt).Take(1000).Select(x => new { x.Id, x.OrderId, x.Kind, x.Amount, x.Description, x.OccurredAt, x.CreatedAt, x.ReversesEntryId, reversed = db.Ledger.Any(y => y.ReversesEntryId == x.Id), signedAmount = x.ReversesEntryId == null ? x.Amount : -x.Amount }).ToListAsync();
         });
         api.MapPost("/ledger", (LedgerRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, async () =>
         {
@@ -28,7 +28,7 @@ public static class ReportingEndpoints
             var (start, end) = Range(from, to);
             var orders = await db.Orders.AsNoTracking().Where(x => x.CreatedAt >= start && x.CreatedAt < end).ToListAsync();
             var ledger = await db.Ledger.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end).ToListAsync();
-            var income = ledger.Where(x => x.Kind == "Income").Sum(x => x.Amount); var costs = ledger.Where(x => x.Kind == "Cost").Sum(x => x.Amount); var refunds = ledger.Where(x => x.Kind == "Refund").Sum(x => x.Amount);
+            var income = ledger.Where(x => x.Kind == "Income").Sum(SignedAmount); var costs = ledger.Where(x => x.Kind == "Cost").Sum(SignedAmount); var refunds = ledger.Where(x => x.Kind == "Refund").Sum(SignedAmount);
             var delivered = orders.Where(x => x.Status == OrderStatus.Delivered && x.DeliveryWindowEnd.HasValue).ToArray();
             var active = await db.Orders.CountAsync(x => x.AcceptedQuoteId != null && x.Status != OrderStatus.Delivered && x.Status != OrderStatus.Returned && x.Status != OrderStatus.Cancelled);
             var incidents = await db.OrderEvents.Where(x => x.CreatedAt >= start && x.CreatedAt < end && x.To == OrderStatus.Incident).Select(x => x.OrderId).Distinct().CountAsync();
@@ -62,7 +62,8 @@ public static class ReportingEndpoints
         });
     }
     public static string Csv(string value) => "\"" + ((value.Length > 0 && "=+-@\t\r\n".Contains(value[0])) ? "'" + value : value).Replace("\"", "\"\"") + "\"";
-    private static (DateTimeOffset, DateTimeOffset) Range(DateTimeOffset? from, DateTimeOffset? to)
+    public static decimal SignedAmount(LedgerEntry x) => x.ReversesEntryId.HasValue ? -x.Amount : x.Amount;
+    public static (DateTimeOffset, DateTimeOffset) Range(DateTimeOffset? from, DateTimeOffset? to)
     {
         var end = to ?? DateTimeOffset.UtcNow; var start = from ?? end.AddDays(-30);
         TariffRules.Require(start.Offset == TimeSpan.Zero && end.Offset == TimeSpan.Zero && start < end && end - start <= TimeSpan.FromDays(366), "El intervalo debe ser UTC y no superar 366 días.");

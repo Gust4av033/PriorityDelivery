@@ -104,7 +104,7 @@ app.MapPost("/api/auth/login", async (LoginRequest r, SignInManager<IdentityUser
 app.MapPost("/api/auth/logout", async (SignInManager<IdentityUser> signIn) => { await signIn.SignOutAsync(); return Results.NoContent(); }).RequireAuthorization();
 app.MapGet("/api/auth/me", (HttpContext ctx) => new { email = ctx.User.Identity!.Name, roles = ctx.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(x => x.Value) }).RequireAuthorization("Read");
 var api = app.MapGroup("/api").RequireAuthorization("Read");
-api.MapCatalog(); api.MapOrders(); api.MapReporting(); api.MapCustody(); api.MapVehicles();
+api.MapCatalog(); api.MapOrders(); api.MapReporting(); api.MapCustody(); api.MapVehicles(); api.MapIncidents(); api.MapProfitability();
 api.MapPost("/users", (UserRequest r, UserManager<IdentityUser> users, AppDbContext db, Commands cmd, HttpContext ctx) => cmd.Run(r, async () =>
 {
     TariffRules.Require(r.Role is "Admin" or "Dispatcher" or "Reader" && System.Net.Mail.MailAddress.TryCreate(r.Email, out _) && r.Email.Length <= 254, "Rol o correo inválido.");

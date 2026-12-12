@@ -4,6 +4,7 @@ import { api, date, money, refreshCsrf } from './api';
 import { Empty, ErrorBox, Field, Form, Loading, Table, useData, val } from './components';
 import { Orders } from './Orders';
 import { Vehicles } from './Vehicles';
+import { Incidents } from './Incidents';
 import { CatalogPage, Availability, Tariffs, Coverage, Finance, Audit, Users } from './Management';
 import { modes, type Dashboard, type User } from './types';
 
@@ -13,6 +14,7 @@ type Page =
   | 'customers'
   | 'couriers'
   | 'vehicles'
+  | 'incidents'
   | 'availability'
   | 'tariffs'
   | 'coverage'
@@ -25,6 +27,7 @@ const pages: { id: Page; label: string; icon: string; group: string; admin?: boo
   { id: 'customers', label: 'Clientes', icon: '◎', group: 'OPERACIÓN' },
   { id: 'couriers', label: 'Repartidores', icon: '↗', group: 'OPERACIÓN' },
   { id: 'vehicles', label: 'Vehículos', icon: '▱', group: 'OPERACIÓN' },
+  { id: 'incidents', label: 'Incidencias', icon: '!', group: 'OPERACIÓN' },
   { id: 'availability', label: 'Disponibilidad', icon: '◷', group: 'OPERACIÓN' },
   { id: 'tariffs', label: 'Tarifas', icon: '≡', group: 'ADMINISTRACIÓN' },
   { id: 'coverage', label: 'Cobertura', icon: '◇', group: 'ADMINISTRACIÓN' },
@@ -284,6 +287,7 @@ export default function App() {
           {(page === 'customers' || page === 'couriers') && <CatalogPage key={page} kind={page} {...props} />}
           {page === 'availability' && <Availability {...props} />}
           {page === 'vehicles' && <Vehicles {...props} />}
+          {page === 'incidents' && <Incidents {...props} />}
           {page === 'tariffs' && <Tariffs {...props} />}
           {page === 'coverage' && <Coverage {...props} />}
           {page === 'finance' && <Finance {...props} />}

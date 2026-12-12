@@ -144,6 +144,9 @@ export interface Tariff {
   rules: Record<string, number | Record<Mode, { base: number; perKm: number }>>;
 }
 export interface Ledger {
+  reversesEntryId: string | null;
+  reversed: boolean;
+  signedAmount: number;
   id: string;
   orderId: string | null;
   kind: string;

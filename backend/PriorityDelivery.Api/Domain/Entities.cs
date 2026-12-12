@@ -115,6 +115,8 @@ public class OrderEvent : Entity
 }
 public class LedgerEntry : Entity
 {
+    public Guid? ReversesEntryId { get; set; }
+    public LedgerEntry? ReversesEntry { get; set; }
     public Guid? VehicleId { get; set; }
     public Vehicle? Vehicle { get; set; }
     public Guid? OrderId { get; set; }

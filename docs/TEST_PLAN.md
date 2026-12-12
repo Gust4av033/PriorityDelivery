@@ -38,6 +38,13 @@ El recorrido se amplió a confirmación con vehículo, archivo privado, verifica
 otra prueba registra un vehículo y combustible en UI y comprueba el costo en Finanzas.
 Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visualmente.
 
+## Expedientes y finanzas
+- Suspensión conserva contrato; cerrar exige causa y responsable. Compensación prematura o duplicada rechazada.
+- Evidencias no se pueden vincular a otro pedido ni modificar después del cierre; originales protegidos en PostgreSQL.
+- Reintentos de compensación/reversión generan un solo asiento. Roles de consulta no pueden pagar compensaciones.
+- Reversiones compensan el importe en reportes; mediciones sin fuente, antes del cierre o con versión obsoleta se rechazan.
+- Navegador: abrir caso, vincular evidencia, resolver, compensar y comprobar Finanzas; revertir costo de vehículo.
+
 ## Recuperación
 Respaldar en formato custom, restaurar en base nueva, comparar pedidos/clientes/cotizaciones/auditoría
 y confirmar extensión PostGIS. Los scripts Compose deben comprobarse también en un equipo con Docker.
