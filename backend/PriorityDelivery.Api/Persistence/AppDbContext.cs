@@ -9,6 +9,8 @@ namespace PriorityDelivery.Api.Persistence;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor accessor) : IdentityDbContext<IdentityUser>(options)
 {
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<CustomerContact> CustomerContacts => Set<CustomerContact>();
+    public DbSet<CustomerAddress> CustomerAddresses => Set<CustomerAddress>();
     public DbSet<Courier> Couriers => Set<Courier>();
     public DbSet<CapacitySlot> CapacitySlots => Set<CapacitySlot>();
     public DbSet<CoverageZone> CoverageZones => Set<CoverageZone>();
@@ -44,6 +46,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     {
         base.OnModelCreating(b);
         b.HasPostgresExtension("postgis");
+        b.Entity<CustomerContact>().HasIndex(x => new { x.CustomerId, x.Active });
+        b.Entity<CustomerAddress>().HasIndex(x => new { x.CustomerId, x.Active });
+        b.Entity<CustomerAddress>().Property(x => x.Location).HasColumnType("geometry(Point,4326)");
         b.Entity<TrackingDevice>().HasIndex(x => x.CourierId).IsUnique().HasFilter("\"Active\" = TRUE");
         b.Entity<TrackingDevice>().HasIndex(x => x.TokenHash).IsUnique();
         b.Entity<TelemetryEvent>().HasIndex(x => new { x.DeviceId, x.EventId }).IsUnique();

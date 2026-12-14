@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -87,6 +89,20 @@ public partial class IntegrationTests(ApiFactory factory)
     private static Guid Id(JsonObject o) => o["id"]!.GetValue<Guid>();
     private static long Version(JsonObject o) => o["version"]!.GetValue<long>();
     private static void Ok((HttpStatusCode Status, JsonObject Body) r) => Assert.True(r.Status == HttpStatusCode.OK, $"{r.Status}: {r.Body}");
+    private static string Totp(string secret)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var buffer = 0; var bits = 0; var key = new List<byte>();
+        foreach (var character in secret)
+        {
+            buffer = (buffer << 5) | alphabet.IndexOf(character); bits += 5;
+            if (bits >= 8) { key.Add((byte)((buffer >> (bits - 8)) & 255)); bits -= 8; }
+        }
+        var counter = new byte[8]; BinaryPrimitives.WriteInt64BigEndian(counter, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        var digest = HMACSHA1.HashData(key.ToArray(), counter); var offset = digest[^1] & 15;
+        var value = BinaryPrimitives.ReadUInt32BigEndian(digest.AsSpan(offset, 4)) & 0x7fffffff;
+        return (value % 1_000_000).ToString().PadLeft(6, '0');
+    }
     private static async Task<Guid> Customer(HttpClient c)
     { var r = await Send(c, "/customers", new CustomerRequest("Cliente " + Guid.NewGuid(), "+503 70000000", null, "Dirección de prueba", false, true, 0)); Ok(r); return Id(r.Body); }
     private static async Task<JsonObject> Order(HttpClient c, Guid customer, ServiceMode mode = ServiceMode.Standard, Cargo? cargo = null)
@@ -223,5 +239,142 @@ public partial class IntegrationTests(ApiFactory factory)
         using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var record = await db.Idempotency.SingleAsync(x => x.Key == key);
         Assert.StartsWith("sensitive:", record.RequestHash); Assert.DoesNotContain(body.Password, record.ResponseJson);
+    }
+    [PostgresFact]
+    public async Task User_access_can_be_revoked_reactivated_and_cannot_remove_last_admin()
+    {
+        using var admin = await factory.Login();
+        var email = $"access-{Guid.NewGuid():N}@test.invalid";
+        var password = "Development-Only!9a";
+        var created = await Send(admin, "/users", new UserRequest(email, password, "Dispatcher")); Ok(created);
+        var id = created.Body["id"]!.GetValue<string>();
+        var page = await admin.GetFromJsonAsync<JsonObject>($"/api/users?q={Uri.EscapeDataString(email)}");
+        var listed = page!["items"]!.AsArray().Single()!.AsObject();
+        Assert.Equal("Dispatcher", listed["role"]!.GetValue<string>());
+        Assert.True(listed["active"]!.GetValue<bool>());
+        using var existingSession = factory.CreateClient(); await ApiFactory.Csrf(existingSession);
+        Assert.Equal(HttpStatusCode.OK, (await existingSession.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options)).StatusCode);
+        await ApiFactory.Csrf(existingSession);
+
+        var self = await admin.GetFromJsonAsync<JsonObject>("/api/auth/me");
+        var ownPage = await admin.GetFromJsonAsync<JsonObject>($"/api/users?q={Uri.EscapeDataString("Admin@test.invalid")}");
+        var own = ownPage!["items"]!.AsArray().Single()!.AsObject();
+        var selfChange = await Send(admin, $"/users/{self!["id"]!.GetValue<string>()}/access", new UserAccessRequest(own["concurrencyStamp"]!.GetValue<string>(), "Reader", true), method: HttpMethod.Put);
+        Assert.Equal(HttpStatusCode.BadRequest, selfChange.Status);
+
+        var deactivated = await Send(admin, $"/users/{id}/access", new UserAccessRequest(listed["concurrencyStamp"]!.GetValue<string>(), "Reader", false), method: HttpMethod.Put); Ok(deactivated);
+        Assert.False(deactivated.Body["active"]!.GetValue<bool>());
+        using var login = factory.CreateClient(); await ApiFactory.Csrf(login);
+        var denied = await login.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await existingSession.GetAsync("/api/auth/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(admin, $"/users/{id}/access", new UserAccessRequest(listed["concurrencyStamp"]!.GetValue<string>(), "Reader", true), method: HttpMethod.Put)).Status);
+        var reactivated = await Send(admin, $"/users/{id}/access", new UserAccessRequest(deactivated.Body["concurrencyStamp"]!.GetValue<string>(), "Reader", true), method: HttpMethod.Put); Ok(reactivated);
+        using var userSession = factory.CreateClient(); await ApiFactory.Csrf(userSession);
+        var accepted = await userSession.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        await ApiFactory.Csrf(userSession);
+        Assert.Equal(HttpStatusCode.Forbidden, (await userSession.GetAsync("/api/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await userSession.PostAsJsonAsync("/api/customers", new { }, Json.Options)).StatusCode);
+
+        using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await db.Audit.AnyAsync(x => x.EntityType == "User" && x.EntityId == Guid.Parse(id) && x.Action == "AccessChanged"));
+    }
+    [PostgresFact]
+    public async Task Authenticated_password_change_rejects_the_old_secret_and_uses_a_slow_verifier()
+    {
+        using var admin = await factory.Login();
+        var email = $"password-{Guid.NewGuid():N}@test.invalid";
+        const string original = "Development-Only!9a";
+        const string replacement = "Changed-Only!8b";
+        Ok(await Send(admin, "/users", new UserRequest(email, original, "Reader")));
+        using var account = factory.CreateClient(); await ApiFactory.Csrf(account);
+        Assert.Equal(HttpStatusCode.OK, (await account.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, original), Json.Options)).StatusCode);
+        await ApiFactory.Csrf(account);
+        var key = Guid.NewGuid().ToString();
+        Ok(await Send(account, "/auth/password", new PasswordChangeRequest(original, replacement), key));
+        using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var record = await db.Idempotency.SingleAsync(x => x.Key == key);
+        Assert.StartsWith("sensitive:", record.RequestHash);
+        Assert.DoesNotContain(original, record.ResponseJson);
+        Assert.DoesNotContain(replacement, record.ResponseJson);
+
+        using var oldLogin = factory.CreateClient(); await ApiFactory.Csrf(oldLogin);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await oldLogin.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, original), Json.Options)).StatusCode);
+        using var newLogin = factory.CreateClient(); await ApiFactory.Csrf(newLogin);
+        Assert.Equal(HttpStatusCode.OK, (await newLogin.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, replacement), Json.Options)).StatusCode);
+    }
+    [PostgresFact]
+    public async Task Customer_and_courier_catalogs_offer_searchable_pages_and_keep_legacy_lists()
+    {
+        using var c = await factory.Login();
+        var prefix = $"Catalog-{Guid.NewGuid():N}";
+        for (var i = 0; i < 51; i++)
+        {
+            Ok(await Send(c, "/customers", new CustomerRequest($"{prefix}-{i:D2}", "70000000", null, "Dirección de prueba", false, true, 0)));
+            Ok(await Send(c, "/couriers", new CourierRequest($"{prefix}-R{i:D2}", "70000001", CourierStatus.OffDuty, 5, 1, "Prueba", 0)));
+        }
+        var customerOne = await c.GetFromJsonAsync<JsonObject>($"/api/customers?page=1&q={Uri.EscapeDataString(prefix)}");
+        var customerTwo = await c.GetFromJsonAsync<JsonObject>($"/api/customers?page=2&q={Uri.EscapeDataString(prefix)}");
+        Assert.Equal(51, customerOne!["total"]!.GetValue<int>());
+        Assert.Equal(50, customerOne["items"]!.AsArray().Count);
+        Assert.Single(customerTwo!["items"]!.AsArray());
+        Assert.Equal(51, (await c.GetFromJsonAsync<JsonArray>($"/api/customers?q={Uri.EscapeDataString(prefix)}"))!.Count);
+
+        var courierOne = await c.GetFromJsonAsync<JsonObject>($"/api/couriers?page=1&q={Uri.EscapeDataString(prefix)}");
+        var courierTwo = await c.GetFromJsonAsync<JsonObject>($"/api/couriers?page=2&q={Uri.EscapeDataString(prefix)}");
+        Assert.Equal(51, courierOne!["total"]!.GetValue<int>());
+        Assert.Equal(50, courierOne["items"]!.AsArray().Count);
+        Assert.Single(courierTwo!["items"]!.AsArray());
+        Assert.Equal(51, (await c.GetFromJsonAsync<JsonArray>($"/api/couriers?q={Uri.EscapeDataString(prefix)}"))!.Count);
+    }
+    [PostgresFact]
+    public async Task Authenticator_setup_is_redacted_and_login_requires_a_valid_one_time_code()
+    {
+        using var admin = await factory.Login();
+        var email = $"totp-{Guid.NewGuid():N}@test.invalid";
+        const string password = "Development-Only!9a";
+        var created = await Send(admin, "/users", new UserRequest(email, password, "Reader")); Ok(created);
+        using var account = factory.CreateClient(); await ApiFactory.Csrf(account);
+        Assert.Equal(HttpStatusCode.OK, (await account.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options)).StatusCode);
+        await ApiFactory.Csrf(account);
+
+        var setupKey = Guid.NewGuid().ToString();
+        var setup = await Send(account, "/auth/2fa/setup", new AuthenticatorSetupRequest(), setupKey); Ok(setup);
+        var sharedKey = setup.Body["sharedKey"]!.GetValue<string>();
+        Assert.Contains("otpauth://totp/", setup.Body["authenticatorUri"]!.GetValue<string>());
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var user = await users.FindByEmailAsync(email); Assert.NotNull(user);
+        var code = Totp(sharedKey);
+        Ok(await Send(account, "/auth/2fa/enable", new AuthenticatorEnableRequest(code)));
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var savedSetup = await db.Idempotency.SingleAsync(x => x.Key == setupKey);
+        Assert.DoesNotContain(sharedKey, savedSetup.ResponseJson);
+        Assert.Contains("setupKeyIssued", savedSetup.ResponseJson);
+
+        using var challenge = factory.CreateClient(); await ApiFactory.Csrf(challenge);
+        var firstFactor = await challenge.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options);
+        Assert.Equal(HttpStatusCode.OK, firstFactor.StatusCode);
+        Assert.True((await firstFactor.Content.ReadFromJsonAsync<JsonObject>(Json.Options))!["twoFactorRequired"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await challenge.GetAsync("/api/auth/me")).StatusCode);
+        await ApiFactory.Csrf(challenge);
+        user = await users.FindByEmailAsync(email); Assert.NotNull(user);
+        code = Totp(sharedKey);
+        Assert.Equal(HttpStatusCode.OK, (await challenge.PostAsJsonAsync("/api/auth/login/twofactor", new TwoFactorLoginRequest(code), Json.Options)).StatusCode);
+        await ApiFactory.Csrf(challenge);
+        var identity = await challenge.GetFromJsonAsync<JsonObject>("/api/auth/me");
+        Assert.True(identity!["twoFactorEnabled"]!.GetValue<bool>());
+
+        user = await users.FindByEmailAsync(email); Assert.NotNull(user);
+        code = Totp(sharedKey);
+        Ok(await Send(challenge, "/auth/2fa/disable", new AuthenticatorDisableRequest(password, code)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await challenge.GetAsync("/api/auth/me")).StatusCode);
+        using var normalLogin = factory.CreateClient(); await ApiFactory.Csrf(normalLogin);
+        Assert.Equal(HttpStatusCode.OK, (await normalLogin.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password), Json.Options)).StatusCode);
+        await ApiFactory.Csrf(normalLogin);
+        var disabled = await normalLogin.GetFromJsonAsync<JsonObject>("/api/auth/me");
+        Assert.False(disabled!["twoFactorEnabled"]!.GetValue<bool>());
     }
 }

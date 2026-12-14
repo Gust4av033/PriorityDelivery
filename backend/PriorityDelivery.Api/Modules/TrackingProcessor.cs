@@ -14,7 +14,7 @@ public sealed class TrackingProcessor(AppDbContext db)
         var rules = Json.Read<TariffRules>(quote.TariffVersion.RulesJson); var state = await State(order);
         var target = TrackingDetectionRules.Target(order.Status);
         var destination = target == RouteTarget.Delivery ? order.Destination : order.Pickup;
-        var route = await db.OrderRoutes.Where(x => x.OrderId == order.Id && x.Target == target).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
+        var route = await db.OrderRoutes.Where(x => x.OrderId == order.Id && x.Target == target && (order.AssignedAt == null || x.CreatedAt >= order.AssignedAt)).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
         var detections = TrackingDetectionRules.Apply(state, new(sample.CapturedAt, sample.Position.Y, sample.Position.X, sample.AccuracyMeters, sample.SpeedMetersPerSecond), order.Status, rules,
             TrackingDetectionRules.Meters(sample.Position.Y, sample.Position.X, destination.Y, destination.X), route is null ? null : TrackingDetectionRules.DistanceToPath(sample.Position, route.Path), route?.Id);
         foreach (var detection in detections) await Notice(order, quote.TariffVersionId, detection);

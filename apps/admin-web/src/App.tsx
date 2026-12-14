@@ -8,6 +8,7 @@ import { Incidents } from './Incidents';
 import { LegalDocuments } from './Legal';
 import { TrackingDevices, Notifications } from './Tracking';
 import { CatalogPage, Availability, Tariffs, Coverage, Finance, Audit, Users } from './Management';
+import { AccountSecurityDialog } from './AccountSecurity';
 import { modes, type Dashboard, type User } from './types';
 
 type Page =
@@ -52,6 +53,9 @@ export default function App() {
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [live, setLive] = useState(false);
   const [sessionError, setSessionError] = useState('');
+  const [openOrderId, setOpenOrderId] = useState<string>();
+  const [accountSecurityOpen, setAccountSecurityOpen] = useState(false);
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const refresh = () => setRevision((x) => x + 1);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)');
@@ -105,10 +109,37 @@ export default function App() {
       clearInterval(timer);
     };
   }, [user]);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      setOpenOrderId((event as CustomEvent<string>).detail);
+      setPage('orders');
+    };
+    window.addEventListener('open-order', onOpen);
+    return () => window.removeEventListener('open-order', onOpen);
+  }, []);
   async function login(f: FormData) {
-    await api('/auth/login', { email: val(f, 'email'), password: String(f.get('password')) });
+    await refreshCsrf();
+    const result = await api<{ twoFactorRequired?: boolean }>('/auth/login', {
+      email: val(f, 'email'),
+      password: String(f.get('password')),
+    });
+    if (result.twoFactorRequired) {
+      await refreshCsrf();
+      setTwoFactorRequired(true);
+      return;
+    }
     await refreshCsrf();
     setUser(await api<User>('/auth/me'));
+    setPage('dashboard');
+    setTwoFactorRequired(false);
+    setSessionError('');
+  }
+  async function verifyTwoFactor(form: FormData) {
+    await api('/auth/login/twofactor', { code: val(form, 'code') });
+    await refreshCsrf();
+    setUser(await api<User>('/auth/me'));
+    setPage('dashboard');
+    setTwoFactorRequired(false);
     setSessionError('');
   }
   if (user === undefined)
@@ -139,14 +170,35 @@ export default function App() {
           </h1>
           <p className="muted">Accede a tu espacio de administración.</p>
           <ErrorBox message={sessionError} />
-          <Form onSubmit={login} label="Iniciar sesión">
-            <Field label="Correo electrónico">
-              <input name="email" type="email" autoComplete="username" required />
-            </Field>
-            <Field label="Contraseña">
-              <input name="password" type="password" autoComplete="current-password" required />
-            </Field>
-          </Form>
+          {!twoFactorRequired ? (
+            <Form onSubmit={login} label="Iniciar sesión">
+              <Field label="Correo electrónico">
+                <input name="email" type="email" autoComplete="username" required />
+              </Field>
+              <Field label="Contraseña">
+                <input name="password" type="password" autoComplete="current-password" required />
+              </Field>
+            </Form>
+          ) : (
+            <>
+              <p className="muted">Confirma el código temporal de tu aplicación autenticadora.</p>
+              <Form onSubmit={verifyTwoFactor} label="Verificar autenticador">
+                <Field label="Código del autenticador para iniciar sesión">
+                  <input
+                    name="code"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    autoComplete="one-time-code"
+                  />
+                </Field>
+              </Form>
+              <button type="button" onClick={() => setTwoFactorRequired(false)}>
+                Volver al ingreso
+              </button>
+            </>
+          )}
           <p className="fine">Acceso interno · Solicitudes 24/7, confirmación sujeta a disponibilidad.</p>
         </section>
         <p className="login-footer">SAN SALVADOR · USD · AMERICA/EL_SALVADOR</p>
@@ -228,12 +280,21 @@ export default function App() {
             </div>
             <button
               className="icon-button"
+              title="Seguridad de la cuenta"
+              aria-label="Seguridad de la cuenta"
+              onClick={() => setAccountSecurityOpen(true)}
+            >
+              <span aria-hidden="true">⚿</span>
+            </button>
+            <button
+              className="icon-button"
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
               onClick={async () => {
                 try {
                   await api('/auth/logout', {});
                   setUser(null);
+                  setPage('dashboard');
                 } catch (e) {
                   setSessionError((e as Error).message);
                 }
@@ -291,7 +352,9 @@ export default function App() {
             <span className="environment">FASE 1 · USO INTERNO</span>
           </div>
           {page === 'dashboard' && <Overview {...props} />}
-          {page === 'orders' && <Orders {...props} />}
+          {page === 'orders' && (
+            <Orders {...props} initialOrderId={openOrderId} onOrderOpened={() => setOpenOrderId(undefined)} />
+          )}
           {(page === 'customers' || page === 'couriers') && <CatalogPage key={page} kind={page} {...props} />}
           {page === 'availability' && <Availability {...props} />}
           {page === 'vehicles' && <Vehicles {...props} />}
@@ -303,18 +366,35 @@ export default function App() {
           {page === 'tracking' && <TrackingDevices {...props} />}
           {page === 'notifications' && <Notifications {...props} />}
           {page === 'audit' && <Audit {...props} />}
-          {page === 'users' && <Users />}
+          {page === 'users' && isAdmin && <Users revision={revision} refresh={refresh} user={user} />}
           <footer className="page-footer">
             <span>PRIORITY DELIVERY</span>
             <span>Horarios en El Salvador · Importes en USD</span>
           </footer>
         </main>
       </div>
+      {accountSecurityOpen && (
+        <AccountSecurityDialog
+          user={user}
+          onClose={() => setAccountSecurityOpen(false)}
+          onChanged={() => {
+            setAccountSecurityOpen(false);
+            setPage('dashboard');
+            setUser(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 function Overview({ revision }: { revision: number }) {
-  const { data: d, error, loading } = useData<Dashboard>('/dashboard', revision);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const range = new URLSearchParams();
+  if (from) range.set('from', new Date(`${from}T00:00:00-06:00`).toISOString());
+  if (to) range.set('to', new Date(`${to}T23:59:00-06:00`).toISOString());
+  const query = range.toString();
+  const { data: d, error, loading } = useData<Dashboard>(`/dashboard${query ? `?${query}` : ''}`, revision);
   if (!d)
     return (
       <>
@@ -326,8 +406,28 @@ function Overview({ revision }: { revision: number }) {
   return (
     <>
       <div className="section-toolbar">
-        <span className="muted">Actividad de los últimos 30 días</span>
-        <a className="button" href="/api/reports/orders.csv">
+        <div className="filters">
+          <Field label="Desde">
+            <input
+              aria-label="Dashboard desde"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </Field>
+          <Field label="Hasta">
+            <input
+              aria-label="Dashboard hasta"
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </Field>
+        </div>
+        <span className="muted">
+          {from || to ? `${from || 'Inicio'} – ${to || 'Hoy'}` : 'Últimos 30 días'}
+        </span>
+        <a className="button" href={`/api/reports/orders.csv${query ? `?${query}` : ''}`}>
           ↓ Exportar pedidos
         </a>
       </div>

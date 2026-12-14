@@ -30,6 +30,9 @@ public class Courier : Entity
 }
 public class CapacitySlot : Entity
 {
+    public bool Active { get; set; } = true;
+    public string ChangeReason { get; set; } = "";
+    public Guid? RecurrenceId { get; set; }
     public Guid CourierId { get; set; }
     public Courier Courier { get; set; } = null!;
     public DateTimeOffset Start { get; set; }
@@ -55,6 +58,7 @@ public class TariffVersion : Entity
 }
 public class DeliveryOrder : Entity
 {
+    public DateTimeOffset? AssignedAt { get; set; }
     public Guid? VehicleId { get; set; }
     public Vehicle? Vehicle { get; set; }
     public Guid CustomerId { get; set; }

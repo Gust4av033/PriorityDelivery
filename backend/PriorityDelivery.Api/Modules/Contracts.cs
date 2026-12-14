@@ -3,7 +3,13 @@ using PriorityDelivery.Api.Domain;
 namespace PriorityDelivery.Api.Modules;
 
 public record LoginRequest(string Email, string Password);
+public record TwoFactorLoginRequest(string Code);
+public record AuthenticatorSetupRequest() : ISensitiveRequest;
+public record AuthenticatorEnableRequest(string Code) : ISensitiveRequest;
+public record AuthenticatorDisableRequest(string CurrentPassword, string Code) : ISensitiveRequest;
 public record UserRequest(string Email, string Password, string Role);
+public record UserAccessRequest(string ConcurrencyStamp, string Role, bool Active);
+public record PasswordChangeRequest(string CurrentPassword, string NewPassword) : ISensitiveRequest;
 public record CustomerRequest(string Name, string Phone, string? Email, string Address, bool Business, bool Active, long Version);
 public record CourierRequest(string Name, string Phone, CourierStatus Status, decimal CapacityKg, int MaxConcurrentOrders, string Restrictions, long Version);
 public record SlotRequest(Guid CourierId, DateTimeOffset Start, DateTimeOffset End, bool Blocked, string Note);

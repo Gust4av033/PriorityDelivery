@@ -9,11 +9,15 @@ public static class CatalogEndpoints
 {
     public static void MapCatalog(this RouteGroupBuilder api)
     {
-        api.MapGet("/customers", async (AppDbContext db, string? q) =>
+        api.MapGet("/customers", async (AppDbContext db, string? q, int? page) =>
         {
             var query = db.Customers.AsNoTracking();
-            if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Name.Contains(q) || x.Phone.Contains(q));
-            return (await query.OrderBy(x => x.Name).Take(500).ToListAsync()).Select(Views.Customer);
+            if (!string.IsNullOrWhiteSpace(q)) { var term = q.Trim(); query = query.Where(x => x.Name.Contains(term) || x.Phone.Contains(term)); }
+            if (page is null) return Results.Json((await query.OrderBy(x => x.Name).Take(500).ToListAsync()).Select(Views.Customer));
+            var number = page.Value; TariffRules.Require(number is > 0 and <= 100000, "Página inválida.");
+            var total = await query.CountAsync();
+            var items = (await query.OrderBy(x => x.Name).Skip((number - 1) * 50).Take(50).ToListAsync()).Select(Views.Customer);
+            return Results.Json(new { total, page = number, items });
         });
         api.MapPost("/customers", (CustomerRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, async () =>
         {
@@ -23,7 +27,16 @@ public static class CatalogEndpoints
         {
             var x = await db.Customers.FindAsync(id) ?? throw new KeyNotFoundException(); Commands.Version(x, r.Version); SetCustomer(x, r); return Commands.View(() => Views.Customer(x));
         })).RequireAuthorization("Operate");
-        api.MapGet("/couriers", async (AppDbContext db) => (await db.Couriers.AsNoTracking().OrderBy(x => x.Name).ToListAsync()).Select(Views.Courier));
+        api.MapGet("/couriers", async (AppDbContext db, string? q, int? page) =>
+        {
+            var query = db.Couriers.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(q)) { var term = q.Trim(); query = query.Where(x => x.Name.Contains(term) || x.Phone.Contains(term)); }
+            if (page is null) return Results.Json((await query.OrderBy(x => x.Name).ToListAsync()).Select(Views.Courier));
+            var number = page.Value; TariffRules.Require(number is > 0 and <= 100000, "Página inválida.");
+            var total = await query.CountAsync();
+            var items = (await query.OrderBy(x => x.Name).Skip((number - 1) * 50).Take(50).ToListAsync()).Select(Views.Courier);
+            return Results.Json(new { total, page = number, items });
+        });
         api.MapPost("/couriers", (CourierRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, () =>
         {
             var x = new Courier(); SetCourier(x, r); db.Couriers.Add(x); return Task.FromResult<object>(Commands.View(() => Views.Courier(x)));
@@ -35,7 +48,7 @@ public static class CatalogEndpoints
             TariffRules.Require(active.Count == 0 || (r.Status != CourierStatus.OffDuty && r.CapacityKg == x.CapacityKg && r.MaxConcurrentOrders == x.MaxConcurrentOrders), "Hay servicios comprometidos. Resuelva sus compromisos antes de reducir capacidad o salir de servicio.");
             SetCourier(x, r); return Commands.View(() => Views.Courier(x));
         })).RequireAuthorization("Operate");
-        api.MapGet("/availability", async (AppDbContext db, Guid? courierId) => await db.CapacitySlots.AsNoTracking().Where(x => courierId == null || x.CourierId == courierId).OrderByDescending(x => x.Start).Take(500).Select(x => new { x.Id, x.Version, x.CourierId, x.Start, x.End, x.Blocked, x.Note }).ToListAsync());
+        api.MapGet("/availability", async (AppDbContext db, Guid? courierId) => await db.CapacitySlots.AsNoTracking().Where(x => courierId == null || x.CourierId == courierId).OrderByDescending(x => x.Start).Take(500).Select(x => new { x.Id, x.Version, x.CourierId, x.Start, x.End, x.Blocked, x.Note, x.Active, x.ChangeReason, x.RecurrenceId }).ToListAsync());
         api.MapPost("/availability", (SlotRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, async () =>
         {
             TariffRules.Require(r.Start.Offset == TimeSpan.Zero && r.End.Offset == TimeSpan.Zero && r.Start < r.End && r.End - r.Start <= TimeSpan.FromDays(7), "Use un intervalo UTC de hasta siete días.");

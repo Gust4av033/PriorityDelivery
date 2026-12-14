@@ -95,7 +95,7 @@ public static class OrderEndpoints
             TariffRules.Require(courier.Status is CourierStatus.Available or CourierStatus.AvailableOnRoute, "El repartidor no está disponible.");
             var start = input.ServiceAt > now ? input.ServiceAt : now;
             TariffRules.Require(r.ReservationEnd.Offset == TimeSpan.Zero && r.ReservationEnd > start && r.ReservationEnd <= start.AddDays(1), "Reserva inválida; use UTC y un máximo de 24 horas.");
-            var slots = await db.CapacitySlots.Where(s => s.CourierId == courier.Id && s.Start < r.ReservationEnd && s.End > start).ToListAsync();
+            var slots = await db.CapacitySlots.Where(s => s.Active && s.CourierId == courier.Id && s.Start < r.ReservationEnd && s.End > start).ToListAsync();
             TariffRules.Require(slots.Any(s => !s.Blocked && s.Start <= start && s.End >= r.ReservationEnd) && !slots.Any(s => s.Blocked), "No hay un horario disponible que cubra la reserva completa.");
             var commitments = await db.Orders.Where(o => o.CourierId == courier.Id && o.AcceptedQuoteId != null && o.Status != OrderStatus.Delivered && o.Status != OrderStatus.Returned && o.Status != OrderStatus.Cancelled).ToListAsync();
             TariffRules.Require(!commitments.Any(o => o.ReservationEnd < now), "Hay un servicio vencido sin cerrar. Revise la capacidad real.");
@@ -120,6 +120,7 @@ public static class OrderEndpoints
             if (eta < x.DeliveryWindowStart) eta = x.DeliveryWindowStart.Value;
             TariffRules.Require(eta <= x.DeliveryWindowEnd && start <= x.PickupWindowEnd && r.ReservationEnd >= eta, "La navegación o reserva es incompatible con la ventana contractual. Reprograme o cambie la modalidad.");
             x.OriginalEta = eta; x.UpdatedEta = eta; x.ServiceAt = start; x.ReservationEnd = r.ReservationEnd; x.CourierId = courier.Id;
+            x.AssignedAt = now;
             x.AcceptedQuoteId = quote.Id; x.AcceptedTotal = quote.Total; x.ConditionsSnapshot = quote.ConditionsJson; x.AcceptedBy = r.AcceptedBy.Trim(); x.AcceptanceActor = ctx.User.Identity!.Name; x.ConfirmedAt = now;
             var old = x.Status; x.Status = OrderStatus.Confirmed; Event(db, x, old, "Confirmación interna con precio aceptado y reserva de capacidad. Aceptación registrada por operador.", ctx);
             return Commands.View(() => Views.Order(x));

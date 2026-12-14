@@ -38,13 +38,16 @@ public sealed class Commands(AppDbContext db, IHttpContextAccessor accessor, IHu
             return Results.Content(previous.ResponseJson, "application/json", statusCode: previous.StatusCode);
         }
         var result = await action();
+        object? replayBody = null;
+        if (result is EphemeralResult ephemeral) { result = ephemeral.Response; replayBody = ephemeral.ReplayBody; }
         var statusCode = result is Outcome outcome ? outcome.Status : 200;
         if (result is Outcome wrapped) result = wrapped.Body;
         await db.SaveChangesAsync(context.RequestAborted);
         var json = Json.Write(result);
+        var replayJson = replayBody is null ? json : Json.Write(replayBody);
         // Las respuestas pueden contener Version; serializar después de SaveChanges (las vistas se construyen más abajo con ResultFactory).
-        if (result is ResultFactory factory) json = Json.Write(factory.Create());
-        db.Idempotency.Add(new IdempotencyRecord { Actor = actor, Key = key, RequestHash = hash, ResponseJson = json, StatusCode = statusCode });
+        if (result is ResultFactory factory) { json = Json.Write(factory.Create()); replayJson = json; }
+        db.Idempotency.Add(new IdempotencyRecord { Actor = actor, Key = key, RequestHash = hash, ResponseJson = replayJson, StatusCode = statusCode });
         await db.SaveChangesAsync(context.RequestAborted);
         await transaction.CommitAsync(context.RequestAborted);
         try { await hub.Clients.All.SendAsync("operations.changed", new { at = DateTimeOffset.UtcNow }, context.RequestAborted); }
@@ -53,6 +56,8 @@ public sealed class Commands(AppDbContext db, IHttpContextAccessor accessor, IHu
     }
     public sealed record Outcome(int Status, object Body);
     public static Outcome Reject(string message) => new(400, new { title = message, status = 400 });
+    public static EphemeralResult Ephemeral(object response, object replayBody) => new(response, replayBody);
+    public sealed record EphemeralResult(object Response, object ReplayBody);
     public static ResultFactory View(Func<object> create) => new(create);
     public sealed record ResultFactory([property: System.Text.Json.Serialization.JsonIgnore] Func<object> Create);
     public static void Version(Entity entity, long version) { if (entity.Version != version) throw new Conflict("Este registro cambió. Recargue antes de continuar."); }

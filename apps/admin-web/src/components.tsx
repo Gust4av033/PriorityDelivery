@@ -3,28 +3,35 @@ import { api } from './api';
 import { statuses, type Status } from './types';
 
 export function useData<T>(path: string, revision = 0) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<{
+    path: string;
+    revision: number;
+    data?: T;
+    error: string;
+    loading: boolean;
+  }>({ path, revision, error: '', loading: true });
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setError('');
+    setResult((current) => ({
+      path,
+      revision,
+      data: current.path === path ? current.data : undefined,
+      error: '',
+      loading: true,
+    }));
     api<T>(path)
       .then((x) => {
-        if (alive) setData(x);
+        if (alive) setResult({ path, revision, data: x, error: '', loading: false });
       })
       .catch((e) => {
-        if (alive) setError(e.message);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
+        if (alive) setResult({ path, revision, error: e.message, loading: false });
       });
     return () => {
       alive = false;
     };
   }, [path, revision]);
-  return { data, error, loading };
+  if (result.path !== path) return { data: undefined, error: '', loading: true };
+  return result.revision === revision ? result : { ...result, error: '', loading: true };
 }
 export function ErrorBox({ message }: { message: string }) {
   return message ? (

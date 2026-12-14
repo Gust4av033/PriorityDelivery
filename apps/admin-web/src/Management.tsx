@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Profitability } from './Incidents';
+import { CustomerDirectory } from './CustomerDirectory';
+import { CourierHistory } from './CourierHistory';
 import { api, date, localInput, money, utc } from './api';
 import {
   Check,
@@ -24,6 +26,8 @@ import {
   type Mode,
   type Slot,
   type Tariff,
+  type InternalUser,
+  type User,
   type Zone,
 } from './types';
 export interface PageProps {
@@ -39,11 +43,19 @@ export function CatalogPage({
   refresh,
   canOperate,
 }: PageProps & { kind: 'customers' | 'couriers' }) {
-  const { data, error, loading } = useData<(Customer | Courier)[]>(`/${kind}`, revision);
   const [edit, setEdit] = useState<Customer | Courier | null | undefined>();
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [directory, setDirectory] = useState<Customer | null>(null);
+  const [courierHistory, setCourierHistory] = useState<Courier | null>(null);
   const customer = kind === 'customers';
-  const list = data?.filter((x) => `${x.name} ${x.phone}`.toLowerCase().includes(search.toLowerCase()));
+  const query = new URLSearchParams({ page: String(page), q: search }).toString();
+  const { data, error, loading } = useData<{
+    total: number;
+    page: number;
+    items: (Customer | Courier)[];
+  }>(`/${kind}?${query}`, revision);
+  const list = data?.items;
   return (
     <>
       <div className="section-toolbar">
@@ -52,7 +64,10 @@ export function CatalogPage({
           aria-label="Buscar por nombre o teléfono"
           placeholder="Buscar por nombre o teléfono…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
         />
         {canOperate && (
           <button className="primary" onClick={() => setEdit(null)}>
@@ -92,13 +107,34 @@ export function CatalogPage({
                       : 'Inactivo'
                     : `${(x as Courier).capacityKg} kg · ${(x as Courier).maxConcurrentOrders} pedido(s)`}
                 </td>
-                <td>{canOperate && <button onClick={() => setEdit(x)}>Editar</button>}</td>
+                <td>
+                  {canOperate && <button onClick={() => setEdit(x)}>Editar</button>}
+                  {customer && (
+                    <button onClick={() => setDirectory(x as Customer)}>Detalle e historial</button>
+                  )}
+                  {!customer && (
+                    <button onClick={() => setCourierHistory(x as Courier)}>Servicios e historial</button>
+                  )}
+                </td>
               </tr>
             ))}
           </Table>
         ) : (
           !loading && <Empty />
         )}
+        <div className="pagination">
+          <span>
+            {data?.total ?? 0} registros · Página {page}
+          </span>
+          <div>
+            <button disabled={page === 1} onClick={() => setPage((x) => x - 1)}>
+              Anterior
+            </button>
+            <button disabled={page * 50 >= (data?.total ?? 0)} onClick={() => setPage((x) => x + 1)}>
+              Siguiente
+            </button>
+          </div>
+        </div>
       </section>
       {edit !== undefined && (
         <Modal
@@ -209,6 +245,24 @@ export function CatalogPage({
           </Form>
         </Modal>
       )}
+      {directory && customer && (
+        <Modal title="Directorio e historial del cliente" onClose={() => setDirectory(null)}>
+          <CustomerDirectory
+            customer={directory}
+            revision={revision}
+            refresh={refresh}
+            canOperate={canOperate}
+            isAdmin={false}
+            onOrder={(id) => {
+              setDirectory(null);
+              window.dispatchEvent(new CustomEvent('open-order', { detail: id }));
+            }}
+          />
+        </Modal>
+      )}
+      {!customer && courierHistory && (
+        <CourierHistory courier={courierHistory} onClose={() => setCourierHistory(null)} />
+      )}
     </>
   );
 }
@@ -216,14 +270,19 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
   const slots = useData<Slot[]>('/availability', revision),
     couriers = useData<Courier[]>('/couriers', revision);
   const [open, setOpen] = useState(false);
+  const [recurring, setRecurring] = useState(false);
+  const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   return (
     <>
       <div className="section-toolbar">
         <p className="muted">Cada confirmación debe caber dentro de un horario de trabajo, sin bloqueos.</p>
         {canOperate && (
-          <button className="primary" onClick={() => setOpen(true)}>
-            + Horario o bloqueo
-          </button>
+          <div>
+            <button className="primary" onClick={() => setOpen(true)}>
+              + Horario o bloqueo
+            </button>{' '}
+            <button onClick={() => setRecurring(true)}>Crear horario recurrente</button>
+          </div>
         )}
       </div>
       <ErrorBox message={slots.error || couriers.error} />
@@ -231,7 +290,7 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
         {slots.loading && !slots.data ? (
           <Loading />
         ) : slots.data?.length ? (
-          <Table headers={['Repartidor', 'Inicio', 'Fin', 'Tipo', 'Descripción']}>
+          <Table headers={['Repartidor', 'Inicio', 'Fin', 'Tipo', 'Descripción', 'Estado', '']}>
             {slots.data.map((x) => (
               <tr key={x.id}>
                 <td>{couriers.data?.find((c) => c.id === x.courierId)?.name ?? '—'}</td>
@@ -243,6 +302,12 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
                   </span>
                 </td>
                 <td>{x.note}</td>
+                <td>{x.active ? 'Vigente' : `Cancelado · ${x.changeReason}`}</td>
+                <td>
+                  {canOperate && x.active && (
+                    <button onClick={() => setSelectedSlot(x)}>Editar / cancelar</button>
+                  )}
+                </td>
               </tr>
             ))}
           </Table>
@@ -297,6 +362,132 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
             <p className="fine">
               Los registros conservan historial. Un bloqueo no puede solaparse con servicios confirmados.
             </p>
+          </Form>
+        </Modal>
+      )}
+      {recurring && (
+        <Modal title="Crear serie de horario o descanso" onClose={() => setRecurring(false)}>
+          <Form
+            label="Guardar serie"
+            onDone={() => {
+              setRecurring(false);
+              refresh();
+            }}
+            onSubmit={(f, key) =>
+              api(
+                '/availability/recurring',
+                {
+                  courierId: val(f, 'courierId'),
+                  from: val(f, 'from'),
+                  through: val(f, 'through'),
+                  days: Array.from({ length: 7 }, (_, i) => i).filter((i) => f.get(`day-${i}`) === 'on'),
+                  start: val(f, 'start'),
+                  end: val(f, 'end'),
+                  blocked: check(f, 'blocked'),
+                  note: val(f, 'note'),
+                },
+                'POST',
+                key,
+              )
+            }
+          >
+            <Field label="Repartidor">
+              <select name="courierId" required defaultValue="">
+                <option value="">Seleccionar…</option>
+                {couriers.data?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="form-grid">
+              <Field label="Desde · fecha local">
+                <input name="from" type="date" required />
+              </Field>
+              <Field label="Hasta · máximo 90 días">
+                <input name="through" type="date" required />
+              </Field>
+              <Field label="Inicio · hora El Salvador">
+                <input name="start" type="time" required />
+              </Field>
+              <Field label="Fin · El Salvador (menor significa día siguiente)">
+                <input name="end" type="time" required />
+              </Field>
+            </div>
+            <div className="form-grid">
+              {['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'].map((d, i) => (
+                <Check key={i} name={`day-${i}`} label={d} />
+              ))}
+            </div>
+            <Check name="blocked" label="Crear bloqueos/descansos recurrentes" />
+            <Field label="Descripción">
+              <input name="note" required maxLength={1000} />
+            </Field>
+            <p className="fine">
+              Genera intervalos locales para un máximo de 90 días, dentro de los próximos 180. Cada fecha
+              conserva su instante UTC y puede editarse/cancelarse individualmente.
+            </p>
+          </Form>
+        </Modal>
+      )}
+      {selectedSlot && (
+        <Modal title="Editar o cancelar intervalo" onClose={() => setSelectedSlot(null)}>
+          <Form
+            label="Guardar cambio de disponibilidad"
+            onDone={() => {
+              setSelectedSlot(null);
+              refresh();
+            }}
+            onSubmit={(f, key) =>
+              api(
+                `/availability/${selectedSlot.id}`,
+                {
+                  version: selectedSlot.version,
+                  start: utc(val(f, 'start')),
+                  end: utc(val(f, 'end')),
+                  blocked: check(f, 'blocked'),
+                  note: val(f, 'note'),
+                  active: check(f, 'active'),
+                  reason: val(f, 'reason'),
+                },
+                'PUT',
+                key,
+              )
+            }
+          >
+            <Field label="Repartidor">
+              <input
+                value={couriers.data?.find((c) => c.id === selectedSlot.courierId)?.name ?? '—'}
+                readOnly
+              />
+            </Field>
+            <div className="form-grid">
+              <Field label="Inicio · El Salvador">
+                <input
+                  name="start"
+                  type="datetime-local"
+                  required
+                  defaultValue={localInput(selectedSlot.start)}
+                />
+              </Field>
+              <Field label="Fin · El Salvador">
+                <input
+                  name="end"
+                  type="datetime-local"
+                  required
+                  defaultValue={localInput(selectedSlot.end)}
+                />
+              </Field>
+            </div>
+            <Check name="blocked" label="Bloqueo o descanso" checked={selectedSlot.blocked} />
+            <Check name="active" label="Intervalo vigente" checked={selectedSlot.active} />
+            <Field label="Descripción">
+              <input name="note" required maxLength={1000} defaultValue={selectedSlot.note} />
+            </Field>
+            <Field label="Motivo del cambio o cancelación">
+              <input name="reason" required maxLength={1000} />
+            </Field>
           </Form>
         </Modal>
       )}
@@ -809,41 +1000,150 @@ export function Audit({ revision }: PageProps) {
     </>
   );
 }
-export function Users() {
+export function Users({ revision, refresh, user }: { revision: number; refresh: () => void; user: User }) {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [edit, setEdit] = useState<InternalUser>();
+  const query = new URLSearchParams({ page: String(page), q: search }).toString();
+  const { data, error, loading } = useData<{
+    total: number;
+    page: number;
+    items: InternalUser[];
+  }>(`/users?${query}`, revision);
   return (
-    <section className="panel narrow">
-      <h2>Crear acceso interno</h2>
-      <p className="muted">
-        Administrador: configuración y finanzas. Operador: pedidos y disponibilidad. Consulta: solo lectura.
-      </p>
-      <Form
-        label="Crear usuario"
-        onSubmit={(f, key) =>
-          api(
-            '/users',
-            { email: val(f, 'email'), password: String(f.get('password')), role: val(f, 'role') },
-            'POST',
-            key,
-          )
-        }
-      >
-        <Field label="Correo">
-          <input type="email" name="email" required autoComplete="off" />
-        </Field>
-        <Field
-          label="Contraseña inicial"
-          hint="Mínimo 12 caracteres, mayúscula, minúscula, número y símbolo."
+    <>
+      <ErrorBox message={error} />
+      <div className="detail-grid">
+        <section className="panel">
+          <div className="section-toolbar">
+            <h2>Accesos internos</h2>
+            <input
+              className="search"
+              aria-label="Buscar acceso por correo"
+              placeholder="Buscar por correo…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <p className="muted">Los cambios de rol y las bajas invalidan las sesiones del acceso afectado.</p>
+          {loading && !data ? (
+            <Loading />
+          ) : data?.items.length ? (
+            <Table headers={['Correo', 'Rol', 'Estado', 'Acciones']}>
+              {data.items.map((x) => (
+                <tr key={x.id}>
+                  <td>{x.email}</td>
+                  <td>
+                    {{ Admin: 'Administrador', Dispatcher: 'Operador', Reader: 'Consulta' }[x.role] ?? x.role}
+                  </td>
+                  <td>
+                    {x.active ? 'Activo' : 'Desactivado'}
+                    {x.temporarilyLockedUntil && (
+                      <small>Bloqueo temporal · {date(x.temporarilyLockedUntil)}</small>
+                    )}
+                  </td>
+                  <td>
+                    <button disabled={x.id === user.id} onClick={() => setEdit(x)}>
+                      Administrar acceso
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          ) : (
+            !loading && <Empty>No hay accesos que coincidan con la búsqueda.</Empty>
+          )}
+          <div className="pagination">
+            <span>
+              {data?.total ?? 0} accesos · Página {page}
+            </span>
+            <div>
+              <button disabled={page === 1} onClick={() => setPage((x) => x - 1)}>
+                Anterior
+              </button>
+              <button disabled={page * 50 >= (data?.total ?? 0)} onClick={() => setPage((x) => x + 1)}>
+                Siguiente
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <section className="panel narrow">
+        <h2>Crear acceso interno</h2>
+        <p className="muted">
+          Administrador: configuración y finanzas. Operador: pedidos y disponibilidad. Consulta: solo lectura.
+        </p>
+        <Form
+          label="Crear usuario"
+          onDone={refresh}
+          onSubmit={(f, key) =>
+            api(
+              '/users',
+              { email: val(f, 'email'), password: String(f.get('password')), role: val(f, 'role') },
+              'POST',
+              key,
+            )
+          }
         >
-          <input type="password" name="password" minLength={12} required autoComplete="new-password" />
-        </Field>
-        <Field label="Rol">
-          <select name="role">
-            <option value="Reader">Consulta</option>
-            <option value="Dispatcher">Operador</option>
-            <option value="Admin">Administrador</option>
-          </select>
-        </Field>
-      </Form>
-    </section>
+          <Field label="Correo">
+            <input type="email" name="email" required autoComplete="off" />
+          </Field>
+          <Field
+            label="Contraseña inicial"
+            hint="Mínimo 12 caracteres, mayúscula, minúscula, número y símbolo."
+          >
+            <input
+              type="password"
+              name="password"
+              minLength={12}
+              maxLength={1024}
+              required
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Rol">
+            <select name="role">
+              <option value="Reader">Consulta</option>
+              <option value="Dispatcher">Operador</option>
+              <option value="Admin">Administrador</option>
+            </select>
+          </Field>
+        </Form>
+      </section>
+      {edit && (
+        <Modal title="Administrar acceso" onClose={() => setEdit(undefined)}>
+          <p>{edit.email}</p>
+          <Form
+            label="Guardar acceso"
+            onDone={() => {
+              setEdit(undefined);
+              refresh();
+            }}
+            onSubmit={(f, key) =>
+              api(
+                `/users/${edit.id}/access`,
+                { concurrencyStamp: edit.concurrencyStamp, role: val(f, 'role'), active: check(f, 'active') },
+                'PUT',
+                key,
+              )
+            }
+          >
+            <Field label="Rol">
+              <select name="role" defaultValue={edit.role}>
+                <option value="Reader">Consulta</option>
+                <option value="Dispatcher">Operador</option>
+                <option value="Admin">Administrador</option>
+              </select>
+            </Field>
+            <Field label="Acceso activo">
+              <input type="checkbox" name="active" defaultChecked={edit.active} />
+            </Field>
+          </Form>
+        </Modal>
+      )}
+    </>
   );
 }

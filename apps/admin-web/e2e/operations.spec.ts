@@ -1,7 +1,31 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { localInput } from '../src/api';
+function totp(secret: string) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let buffer = 0;
+  let bits = 0;
+  const key: number[] = [];
+  for (const character of secret) {
+    buffer = (buffer << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      key.push((buffer >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac('sha1', Buffer.from(key)).update(counter).digest();
+  const offset = digest[digest.length - 1]! & 15;
+  const value =
+    ((digest[offset]! & 127) << 24) |
+    ((digest[offset + 1]! & 255) << 16) |
+    ((digest[offset + 2]! & 255) << 8) |
+    (digest[offset + 3]! & 255);
+  return String(value % 1_000_000).padStart(6, '0');
+}
 test.beforeEach(async ({ page }) => {
   test.skip(
     !process.env.PRIORITY_E2E_EMAIL || !process.env.PRIORITY_E2E_PASSWORD,
@@ -14,7 +38,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
 });
 test('crea cliente y pedido con persistencia real, cotiza y cambia estado', async ({ page }) => {
-  test.setTimeout(90000);
+  test.setTimeout(180000);
   const suffix = Date.now();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -52,19 +76,46 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('cell', { name: `Prueba E2E ${suffix}`, exact: false })).toBeVisible();
+  const customerRow = page.getByRole('row').filter({ hasText: `Prueba E2E ${suffix}` });
+  await customerRow.getByRole('button', { name: 'Detalle e historial', exact: true }).click();
+  const customerDialog = page.getByRole('dialog').last();
+  await customerDialog.getByRole('button', { name: 'Agregar contacto', exact: true }).click();
+  let editor = page.getByRole('dialog').last();
+  await editor.getByLabel('Rol del contacto').selectOption('Recipient');
+  await editor.getByLabel('Nombre', { exact: true }).fill('Contacto E2E');
+  await editor.getByLabel('Teléfono', { exact: true }).fill('71112222');
+  await editor.getByLabel('Correo (opcional)').fill(`contacto-${suffix}@test.invalid`);
+  await editor.getByRole('button', { name: 'Guardar contacto', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  for (const [label, name, latitude, longitude] of [
+    ['Casa E2E', 'Dirección de recolección E2E', '13.70', '-89.20'],
+    ['Destino E2E', 'Dirección de entrega E2E', '13.71', '-89.21'],
+  ]) {
+    await customerDialog.getByRole('button', { name: 'Agregar dirección', exact: true }).click();
+    editor = page.getByRole('dialog').last();
+    await editor.getByLabel('Etiqueta', { exact: true }).fill(label);
+    await editor.getByLabel('Dirección', { exact: true }).fill(name);
+    await editor.getByLabel('Latitud', { exact: true }).fill(latitude);
+    await editor.getByLabel('Longitud', { exact: true }).fill(longitude);
+    await editor.getByLabel('Indicaciones de acceso').fill('Solo desarrollo');
+    await editor.getByRole('button', { name: 'Guardar dirección', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+  }
+  await expect(customerDialog.getByRole('cell', { name: 'Contacto E2E', exact: true })).toBeVisible();
+  await expect(customerDialog.getByRole('cell', { name: 'Casa E2E', exact: true })).toBeVisible();
+  await customerDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Vista general' })).toBeVisible();
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await page.getByRole('button', { name: 'Nueva solicitud' }).click();
   await dialog.getByLabel('Cliente remitente').selectOption({ label: `Prueba E2E ${suffix}` });
-  await dialog.getByLabel('Nombre del destinatario').fill('Destinatario de prueba');
-  await dialog.getByLabel('Teléfono del destinatario').fill('71111111');
-  await dialog.getByLabel('Dirección de recolección').fill('Origen de prueba');
-  await dialog.getByLabel('Dirección de entrega').fill('Destino de prueba');
-  await dialog.getByLabel('Latitud recolección', { exact: true }).fill('13.70');
-  await dialog.getByLabel('Longitud recolección', { exact: true }).fill('-89.20');
-  await dialog.getByLabel('Latitud entrega', { exact: true }).fill('13.71');
-  await dialog.getByLabel('Longitud entrega', { exact: true }).fill('-89.21');
+  await dialog.getByLabel('Contacto guardado').selectOption({ label: 'Contacto E2E · 71112222 · Recipient' });
+  await dialog
+    .getByLabel('Recolección guardada')
+    .selectOption({ label: 'Casa E2E · Dirección de recolección E2E' });
+  await dialog
+    .getByLabel('Entrega guardada')
+    .selectOption({ label: 'Destino E2E · Dirección de entrega E2E' });
   await dialog.getByLabel('Contenido', { exact: true }).fill('Documentos de prueba');
   await dialog.getByLabel('Peso (kg)', { exact: true }).fill('1');
   await dialog.getByLabel('Largo (cm)', { exact: true }).fill('20');
@@ -168,8 +219,13 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByText('Emitir código de una etapa', { exact: true }).click();
   const code = await page.getByLabel('Código que se verificará').inputValue();
   await page.getByRole('button', { name: 'Activar código', exact: true }).click();
-  await page.getByText('Verificar código y guardar constancia', { exact: true }).click();
-  await page.getByLabel('Código activo para verificar').selectOption({ index: 1 });
+  const verification = page
+    .locator('details')
+    .filter({ has: page.getByText('Verificar código y guardar constancia', { exact: true }) });
+  await verification.locator('summary').click();
+  const challenge = page.getByLabel('Código activo para verificar');
+  await expect(challenge.locator('option')).toHaveCount(2, { timeout: 15000 });
+  await challenge.selectOption({ index: 1 });
   await page.getByLabel('Código recibido de la persona').fill(code);
   await page.getByLabel('Nombre de quien entrega o recibe').fill('Persona custodia E2E');
   await page.getByLabel('Estado exterior comprobado').fill('Íntegro');
@@ -315,6 +371,84 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
   await page.screenshot({ path: 'test-results/orders-mobile.png', fullPage: true });
 });
 
+test('administra roles y baja de accesos desde el panel', async ({ page }) => {
+  test.setTimeout(60000);
+  const suffix = Date.now();
+  const email = `acceso-${suffix}@test.invalid`;
+  const password = 'Development-Only!9a';
+  const replacement = 'Changed-Only!8b';
+  await page.getByRole('button', { name: 'Accesos', exact: true }).click();
+  const search = page.getByLabel('Buscar acceso por correo');
+  const selfEmail = await page.locator('.account strong').innerText();
+  await search.fill(selfEmail);
+  await expect(
+    page.getByRole('row').filter({ hasText: selfEmail }).getByRole('button', { name: 'Administrar acceso' }),
+  ).toBeDisabled();
+
+  await search.fill(email);
+  await page.getByLabel('Correo', { exact: true }).fill(email);
+  await page.getByLabel('Contraseña inicial').fill(password);
+  const role = page.getByRole('combobox', { name: 'Rol', exact: true });
+  await role.scrollIntoViewIfNeeded();
+  await role.selectOption('Dispatcher');
+  const create = page.getByRole('button', { name: 'Crear usuario', exact: true });
+  await create.scrollIntoViewIfNeeded();
+  await create.click();
+  const row = page.getByRole('row').filter({ hasText: email });
+  await expect(row).toContainText('Operador');
+  await expect(row).toContainText('Activo');
+
+  await row.getByRole('button', { name: 'Administrar acceso' }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Rol', exact: true }).selectOption('Reader');
+  await dialog.getByLabel('Acceso activo').uncheck();
+  await dialog.getByRole('button', { name: 'Guardar acceso', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(row).toContainText('Consulta');
+  await expect(row).toContainText('Desactivado');
+
+  await row.getByRole('button', { name: 'Administrar acceso' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Acceso activo').check();
+  await dialog.getByRole('button', { name: 'Guardar acceso', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(row).toContainText('Activo');
+
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+  await page.getByLabel('Correo electrónico', { exact: true }).fill(email);
+  await page.getByLabel('Contraseña', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Seguridad de la cuenta', exact: true }).click();
+  const security = page.getByRole('dialog');
+  await security.getByLabel('Contraseña actual').fill(password);
+  await security.getByLabel('Contraseña nueva').fill(replacement);
+  await security.getByRole('button', { name: 'Actualizar contraseña y salir', exact: true }).click();
+  await expect(page.getByLabel('Correo electrónico', { exact: true })).toBeVisible();
+  await page.getByLabel('Correo electrónico', { exact: true }).fill(email);
+  await page.getByLabel('Contraseña', { exact: true }).fill(replacement);
+  await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Seguridad de la cuenta', exact: true }).click();
+  const authenticator = page.getByRole('dialog');
+  await authenticator.getByRole('button', { name: 'Generar clave de autenticador', exact: true }).click();
+  const secret = await authenticator.getByLabel('Clave manual del autenticador').inputValue();
+  await authenticator.getByLabel('Código de verificación de seis dígitos').fill(totp(secret));
+  await authenticator
+    .getByRole('button', { name: 'Activar autenticador y cerrar sesión', exact: true })
+    .click();
+  await expect(page.getByLabel('Correo electrónico', { exact: true })).toBeVisible();
+  await page.getByLabel('Correo electrónico', { exact: true }).fill(email);
+  await page.getByLabel('Contraseña', { exact: true }).fill(replacement);
+  await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
+  const code = page.getByLabel('Código del autenticador para iniciar sesión');
+  await expect(code).toBeVisible();
+  await code.fill(totp(secret));
+  await page.getByRole('button', { name: 'Verificar autenticador', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Vista general', exact: true })).toBeVisible();
+});
+
 test('registra y revoca un dispositivo GPS desde administración', async ({ page }) => {
   const suffix = Date.now();
   const csrf = await (await page.request.get('/api/auth/csrf')).json();
@@ -332,6 +466,13 @@ test('registra y revoca un dispositivo GPS desde administración', async ({ page
   });
   expect(response.ok()).toBe(true);
   const courier = await response.json();
+  await page.getByRole('button', { name: 'Repartidores', exact: true }).click();
+  await page.getByLabel('Buscar por nombre o teléfono').fill(`Repartidor GPS UI ${suffix}`);
+  const courierRow = page.getByRole('row').filter({ hasText: `Repartidor GPS UI ${suffix}` });
+  await courierRow.getByRole('button', { name: 'Servicios e historial', exact: true }).click();
+  const history = page.getByRole('dialog');
+  await expect(history).toContainText('No hay servicios asociados a este repartidor.');
+  await history.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Dispositivos GPS', exact: true }).click();
   await page.getByRole('button', { name: 'Registrar dispositivo', exact: true }).click();
   await page.getByLabel('Repartidor del dispositivo').selectOption(courier.id);
@@ -351,6 +492,58 @@ test('registra y revoca un dispositivo GPS desde administración', async ({ page
       .getByRole('row')
       .filter({ hasText: `Dispositivo UI ${suffix}` })
       .getByRole('cell', { name: 'Revocado', exact: true }),
+  ).toBeVisible();
+});
+
+test('crea horario nocturno recurrente y lo cancela conservando historial', async ({ page }) => {
+  const suffix = Date.now();
+  const csrf = await (await page.request.get('/api/auth/csrf')).json();
+  const courierResponse = await page.request.post('/api/couriers', {
+    headers: { 'X-CSRF-TOKEN': csrf.token, 'Idempotency-Key': crypto.randomUUID() },
+    data: {
+      name: `Repartidor horario ${suffix}`,
+      phone: '70000000',
+      status: 'OffDuty',
+      capacityKg: 5,
+      maxConcurrentOrders: 1,
+      restrictions: 'Horario recurrente de prueba',
+      version: 0,
+    },
+  });
+  expect(courierResponse.ok()).toBe(true);
+  const courier = await courierResponse.json();
+  await page.getByRole('button', { name: 'Disponibilidad', exact: true }).click();
+  await page.getByRole('button', { name: 'Crear horario recurrente', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const firstNight = new Date();
+  firstNight.setDate(firstNight.getDate() + 3);
+  const date = new Date(firstNight.getTime() - firstNight.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  const weekday = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][
+    firstNight.getDay()
+  ];
+  await dialog.getByRole('combobox', { name: 'Repartidor', exact: true }).selectOption(courier.id);
+  await dialog.getByLabel('Desde · fecha local').fill(date);
+  await dialog.getByLabel('Hasta · máximo 90 días').fill(date);
+  await dialog.getByLabel('Inicio · hora El Salvador').fill('22:00');
+  await dialog.getByLabel('Fin · El Salvador (menor significa día siguiente)').fill('02:00');
+  await dialog.getByLabel(weekday, { exact: true }).check();
+  await dialog.getByLabel('Descripción').fill(`Turno nocturno E2E ${suffix}`);
+  await dialog.getByRole('button', { name: 'Guardar serie', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: `Turno nocturno E2E ${suffix}` });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Editar / cancelar', exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('Intervalo vigente', { exact: true }).uncheck();
+  await editor.getByLabel('Motivo del cambio o cancelación').fill('Cancelación auditable E2E');
+  await editor.getByRole('button', { name: 'Guardar cambio de disponibilidad', exact: true }).click();
+  await expect(
+    page
+      .getByRole('row')
+      .filter({ hasText: `Repartidor horario ${suffix}` })
+      .filter({ hasText: 'Cancelado · Cancelación auditable E2E' }),
   ).toBeVisible();
 });
 

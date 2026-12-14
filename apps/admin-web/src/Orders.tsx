@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { Custody } from './Custody';
 import { Incidents, OrderMeasurements } from './Incidents';
 import { OrderLegal } from './Legal';
@@ -32,13 +32,19 @@ import {
   type Tariff,
 } from './types';
 
-export function Orders(props: PageProps) {
+export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpened?: () => void }) {
   const { revision, refresh, canOperate } = props;
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const [create, setCreate] = useState(false);
+  useEffect(() => {
+    if (props.initialOrderId) {
+      setSelected(props.initialOrderId);
+      props.onOrderOpened?.();
+    }
+  }, [props.initialOrderId]);
   const query = new URLSearchParams({ q, page: String(page) });
   if (status) query.set('status', status);
   const { data, error, loading } = useData<{ items: Order[]; total: number }>(`/orders?${query}`, revision);
@@ -161,10 +167,38 @@ function OrderForm({
   revision: number;
   onDone: (id: string) => void;
 }) {
-  const customers = useData<Customer[]>('/customers', revision);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const customers = useData<Customer[]>(
+    `/customers${customerSearch ? `?q=${encodeURIComponent(customerSearch)}` : ''}`,
+    revision,
+  );
+  const [selectedCustomerId, setSelectedCustomerId] = useState(order?.customerId ?? '');
+  const directory = useData<{
+    contacts: { id: string; role: string; name: string; phone: string; active: boolean }[];
+    addresses: {
+      id: string;
+      label: string;
+      address: string;
+      latitude: number;
+      longitude: number;
+      instructions: string;
+      active: boolean;
+    }[];
+  }>(selectedCustomerId ? `/customers/${selectedCustomerId}/details` : '/auth/me', revision);
+  const fillField = (event: ChangeEvent<HTMLSelectElement>, values: Record<string, string | number>) => {
+    const form = event.currentTarget.form;
+    if (!form) return;
+    for (const [name, value] of Object.entries(values)) {
+      const input = form.elements.namedItem(name) as HTMLInputElement | null;
+      if (!input) continue;
+      input.value = String(value);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
   return (
     <>
       <ErrorBox message={customers.error} />
+      <ErrorBox message={directory.error} />
       <Form
         label={order ? 'Guardar solicitud' : 'Crear solicitud'}
         onSubmit={async (f, key) => {
@@ -201,9 +235,27 @@ function OrderForm({
         }}
       >
         <div className="form-grid">
+          <Field label="Buscar cliente por nombre o teléfono">
+            <input
+              type="search"
+              value={customerSearch}
+              onChange={(e) => {
+                setCustomerSearch(e.target.value);
+                setSelectedCustomerId('');
+              }}
+            />
+          </Field>
           <Field label="Cliente remitente">
-            <select name="customerId" required defaultValue={order?.customerId ?? ''}>
+            <select
+              name="customerId"
+              required
+              value={selectedCustomerId}
+              onChange={(e) => setSelectedCustomerId(e.target.value)}
+            >
               <option value="">Seleccionar cliente…</option>
+              {order?.customerId && !customers.data?.some((c) => c.id === order.customerId) && (
+                <option value={order.customerId}>{order.customerName}</option>
+              )}
               {customers.data
                 ?.filter((c) => c.active)
                 .map((c) => (
@@ -235,6 +287,70 @@ function OrderForm({
             />
           </Field>
         </div>
+        {selectedCustomerId && (
+          <div className="form-grid">
+            <Field label="Contacto guardado">
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const c = directory.data?.contacts.find((x) => x.id === e.target.value);
+                  if (c) fillField(e, { recipientName: c.name, recipientPhone: c.phone });
+                }}
+              >
+                <option value="">Escribe destinatario manualmente</option>
+                {directory.data?.contacts
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.phone} · {c.role}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <Field label="Recolección guardada">
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const a = directory.data?.addresses.find((x) => x.id === e.target.value);
+                  if (a)
+                    fillField(e, { pickupAddress: a.address, pickupLat: a.latitude, pickupLng: a.longitude });
+                }}
+              >
+                <option value="">Escribe dirección manualmente</option>
+                {directory.data?.addresses
+                  .filter((a) => a.active)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label} · {a.address}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <Field label="Entrega guardada">
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const a = directory.data?.addresses.find((x) => x.id === e.target.value);
+                  if (a)
+                    fillField(e, {
+                      deliveryAddress: a.address,
+                      deliveryLat: a.latitude,
+                      deliveryLng: a.longitude,
+                    });
+                }}
+              >
+                <option value="">Escribe dirección manualmente</option>
+                {directory.data?.addresses
+                  .filter((a) => a.active)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label} · {a.address}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          </div>
+        )}
         <h3>Recolección y entrega</h3>
         <div className="form-grid">
           <Field label="Dirección de recolección">
@@ -658,6 +774,68 @@ function OrderDetail({
                 </Form>
               </>
             )}
+            {o.acceptedQuoteId &&
+              ['Confirmed', 'ToPickup', 'AtPickup', 'Incident'].includes(o.status) &&
+              !['Collected', 'InTransit', 'AtDelivery', 'Returning'].includes(
+                o.status === 'Incident' ? (o.beforeIncident ?? '') : o.status,
+              ) && (
+                <>
+                  <div className="divider" />
+                  <details>
+                    <summary>Reasignar o ampliar reserva</summary>
+                    <p className="fine">
+                      Se verifica de nuevo disponibilidad, vehículo, capacidad acumulada, exclusividad y
+                      horario. La reasignación con mercancía bajo custodia requiere un procedimiento de
+                      transferencia que todavía no está habilitado.
+                    </p>
+                    <Form
+                      key={`reservation-${o.version}`}
+                      label="Guardar reasignación o ampliación"
+                      onDone={refresh}
+                      onSubmit={(f, key) =>
+                        api(
+                          `/orders/${id}/reservation`,
+                          {
+                            version: o.version,
+                            courierId: val(f, 'courierId'),
+                            reservationEnd: utc(val(f, 'reservationEnd')),
+                            reason: val(f, 'reason'),
+                            routeReviewed: check(f, 'routeReviewed'),
+                          },
+                          'POST',
+                          key,
+                        )
+                      }
+                    >
+                      <Field label="Repartidor asignado">
+                        <select name="courierId" required defaultValue={o.courierId ?? ''}>
+                          {couriers.data?.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} · {c.status}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Nueva reserva hasta · El Salvador">
+                        <input
+                          name="reservationEnd"
+                          type="datetime-local"
+                          required
+                          defaultValue={localInput(o.reservationEnd ?? undefined)}
+                        />
+                      </Field>
+                      <Field label="Motivo de cambio">
+                        <input name="reason" required maxLength={1000} />
+                      </Field>
+                      <Check
+                        name="routeReviewed"
+                        label="Volví a revisar ubicación, ruta, compromisos y compatibilidad"
+                        required
+                      />
+                    </Form>
+                  </details>
+                </>
+              )}
             {o.acceptedQuoteId && (
               <>
                 <div className="divider" />

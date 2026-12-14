@@ -38,11 +38,15 @@ export interface Courier {
 }
 export interface Slot {
   id: string;
+  version: number;
   courierId: string;
   start: string;
   end: string;
   blocked: boolean;
   note: string;
+  active: boolean;
+  changeReason: string;
+  recurrenceId: string | null;
 }
 export interface Zone {
   id: string;
@@ -171,8 +175,18 @@ export interface Dashboard {
   recentOrders: Order[];
 }
 export interface User {
+  id: string;
   email: string;
   roles: string[];
+  twoFactorEnabled: boolean;
+}
+export interface InternalUser {
+  id: string;
+  email: string;
+  role: string;
+  active: boolean;
+  temporarilyLockedUntil: string | null;
+  concurrencyStamp: string;
 }
 export const modes: Record<Mode, string> = {
   Standard: 'Estándar',
