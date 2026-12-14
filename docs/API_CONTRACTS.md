@@ -7,11 +7,17 @@ OpenAPI autenticado: `GET /openapi/v1.json` (Admin). `packages/contracts` reserv
 ## Seguridad y escrituras internas
 1. `GET /api/auth/csrf` devuelve `{token}` y cookie antiforgery.
 2. `POST /api/auth/login {email,password}` con `X-CSRF-TOKEN` y cookies del mismo origen.
-3. Volver a obtener CSRF tras login (cambió la identidad). `GET /auth/me` devuelve email/roles.
+   Si devuelve `twoFactorRequired`, enviar `POST /api/auth/login/twofactor {code}` con el código de seis dígitos.
+3. Volver a obtener CSRF después del reto final (cambió la identidad). `GET /auth/me` devuelve id, email, roles y `twoFactorEnabled`.
 4. Toda escritura de negocio: `Idempotency-Key: <UUID nuevo>` y `X-CSRF-TOKEN`.
    Reintentar la **misma solicitud** con la misma clave ante error de red; cuerpo diferente requiere clave nueva.
 5. Mutaciones de entidades existentes incluyen `version` recibida. 409 exige recargar y revisar.
 6. `POST /auth/logout` invalida cookie. Nunca guardar contraseña/token de sesión en localStorage.
+7. `POST /auth/password {currentPassword,newPassword}` exige la contraseña actual y cierra sesiones anteriores.
+   `POST /auth/2fa/setup {}` entrega una clave TOTP solo en la primera respuesta; un reintento con la misma clave
+   de idempotencia devuelve únicamente `{setupKeyIssued:true}`. `POST /auth/2fa/enable {code}` activa el reto.
+   `POST /auth/2fa/disable {currentPassword,code}` lo desactiva con ambos factores. No hay recuperación TOTP
+   ni códigos de respaldo; conserva la clave de alta en un autenticador seguro.
 
 Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/validación/CSRF, 401 sesión,
 403 rol, 404 recurso, 409 versión/idempotencia, 429 frecuencia, 500 error interno sin datos sensibles.
@@ -20,9 +26,10 @@ Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/va
 ## Recursos implementados
 | Ruta | Operaciones | Permiso de escritura |
 |---|---|---|
-| `/customers` | GET búsqueda `q`, POST; PUT `/{id}` | Admin, Dispatcher |
-| `/couriers` | GET, POST; PUT `/{id}` | Admin, Dispatcher |
-| `/availability` | GET (`courierId`), POST horario/bloqueo | Admin, Dispatcher |
+| `/customers` | GET búsqueda `q`; con `page` entrega 50 resultados y `total`; POST; PUT `/{id}` | Admin, Dispatcher |
+| `/couriers` | GET; con `page` entrega 50 resultados y `total`; POST; PUT `/{id}` | Admin, Dispatcher |
+| `/availability` | GET (`courierId`), POST horario/bloqueo, PUT `/{id}` con motivo | Admin, Dispatcher |
+| `/availability/recurring` | POST serie de días y horas locales, limitada a 90 días | Admin, Dispatcher |
 | `/coverage` | GET, POST; PUT `/{id}` | Admin |
 | `/tariffs` | GET versiones descendentes, POST versión inmutable | Admin |
 | `/orders` | GET (`q`, `status`, `customerId`, `page`), POST; GET/PUT `/{id}` | Admin, Dispatcher |
@@ -34,7 +41,7 @@ Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/va
 | `/dashboard` | GET (`from`,`to`) | Solo lectura |
 | `/reports/orders.csv` | GET (`from`,`to`) | Solo lectura |
 | `/audit` | GET (`entityId`) últimos 200 | Admin también para lectura |
-| `/users` | POST usuario/rol | Admin |
+| `/users` | GET búsqueda `q` y página de 50; POST usuario/rol; PUT `/{id}/access` con `concurrencyStamp`, rol y activo | Admin |
 | `/vehicles` | GET, POST; GET/PUT `/{id}` | Admin, Dispatcher |
 | `/vehicles/{id}/logs` | POST lectura, combustible, mantenimiento o gasto; costo vinculado transaccionalmente | Admin, Dispatcher |
 | `/couriers/{id}/vehicle` | POST `{version,vehicleId}` | Admin, Dispatcher |
@@ -43,6 +50,20 @@ Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/va
 | `/orders/{id}/evidence/{evidenceId}/download` | GET adjunto privado y auditoría de descarga | Solo lectura |
 | `/orders/{id}/custody/challenges` | POST `{stage,code,expiresAt}` | Admin, Dispatcher |
 | `/orders/{id}/custody/receipts` | POST `{version,challengeId,code,personName,exteriorCondition,notes,evidenceId}` | Admin, Dispatcher |
+
+`PUT /users/{id}/access` no permite editar la propia sesión, exige conservar un administrador activo y audita rol/estado;
+la baja y los cambios de rol invalidan las sesiones existentes. Los catálogos mantienen la respuesta-array antigua
+cuando no se especifica `page`; la interfaz de administración usa el contrato paginado.
+
+## Directorios, capacidad y reservas
+
+- `GET /customers/{id}/details`: ficha, contactos, direcciones y conteo. `POST/PUT /customers/{id}/contacts/{contactId}`
+  y `POST/PUT /customers/{id}/addresses/{addressId}` son escrituras idempotentes; inactivar conserva historial.
+- `GET /couriers/{id}/orders?page=`: historial de servicios paginado, sin borrar pedidos.
+- `POST /availability/recurring`: `courierId`, fechas locales, horas, días de semana y descripción; intervalos nocturnos
+  terminan al día siguiente. `PUT /availability/{id}` cambia o cancela con versión/motivo y conserva la serie anterior.
+- `POST /orders/{id}/reservation`: extensión o reasignación; requiere revisar ruta/condiciones y revalida capacidad,
+  horario, bloqueos, vehículo, peso/valor, compromisos y etapa de custodia. No permite cambiar repartidor tras custodia.
 
 Lectura general: roles internos Admin/Dispatcher/Reader. Pedidos paginados de 50; clientes/horarios máximo 500;
 tarifas 100; libro 1.000; exportación máximo 10.000 filas (rechaza excedente). Consultas temporales máximo 366 días.

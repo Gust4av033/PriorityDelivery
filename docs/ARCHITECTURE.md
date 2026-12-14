@@ -25,8 +25,14 @@ Los hashes no reemplazan controles de acceso ni convierten la aceptación intern
 
 ## Seguridad
 Identity con hash de contraseña, roles Admin/Dispatcher/Reader, bloqueo tras 5 intentos y límite de login
-10/min/IP. Cookie HttpOnly, SameSite Strict, 8 h sin renovación deslizante, validación de security stamp.
+10/min/IP (100/min solo en el host `Testing`, para aislar la suite compartida). Cookie HttpOnly, SameSite
+Strict, 8 h sin renovación deslizante; el security stamp se valida en
+cada solicitud para que una baja, cambio de rol o contraseña invalide sesiones anteriores inmediatamente.
 Anti-CSRF obligatorio en escrituras, incluido login. Cookie Secure fuera de Development/Testing.
+Los administradores pueden crear, cambiar rol, desactivar y reactivar usuarios; no pueden cambiar su propia
+cuenta y siempre debe quedar un administrador activo. El cambio de contraseña exige la anterior y fuerza
+reingreso. TOTP es opcional por usuario; el ingreso exige su código después de validar contraseña. La clave
+de alta se devuelve una vez y la respuesta guardada para reintentos se redacta.
 Datos operativos: lectura interna por roles; configuración, auditoría, usuarios y finanzas se restringen a Admin.
 El portal público y Android necesitarán políticas por propietario/asignación; no deben reutilizar las políticas internas.
 Las evidencias se sirven únicamente por descarga autenticada del pedido, como adjuntos binarios con `nosniff` y CSP.
@@ -34,8 +40,10 @@ Se permite PNG/JPEG/PDF comprobando firma y límite de 2 MiB; esto no sustituye 
 No hay enlaces públicos, usuarios de ejemplo ni credenciales en Git.
 
 Compose se limita a localhost y Development. **No es configuración de producción.** Pendientes: HTTPS real,
-MFA/recuperación/gestión del ciclo de accesos, identidad de dispositivos, roles DB mínimos, cifrado de claves persistidas,
-análisis antimalware, monitoreo, retención de datos y revisión de seguridad independiente.
+recuperación de contraseña por un canal autorizado, códigos de respaldo TOTP y política MFA por rol, identidad
+de dispositivos, rol DB sin DDL, cifrado/protección de claves Data Protection, análisis antimalware, monitoreo,
+retención de datos y revisión de seguridad independiente. El validador de stamp consulta Identity en cada
+solicitud; revisar el costo de esa política antes de escalar el panel.
 
 ## Almacenamiento privado y custodia
 `IPrivateEvidenceStore` desacopla el almacén. La implementación inicial usa PostgreSQL bytea y metadatos separados:

@@ -24,6 +24,11 @@ Criterios:
 - Triggers impiden mutar tarifas y borrar auditoría.
 - Entrada nula obligatoria devuelve 400, no error de servidor.
 - Creación de usuarios idempotente sin contraseñas en respuestas ni verificadores rápidos en persistencia.
+- Baja/reactivación y cambio de rol requieren concurrencia, auditan el actor, preservan un administrador activo y revocan sesiones antiguas; Reader no administra usuarios.
+- Cambio de contraseña exige la anterior; TOTP se configura, se oculta en reintentos y se exige durante login si está activado.
+- Catálogos paginados devuelven total/página sin romper el contrato array existente; búsqueda y página siguiente devuelven conjuntos disjuntos.
+- Contactos/direcciones conservan historial, y horarios recurrentes nocturnos/cancelaciones mantienen UTC y motivo.
+- Ampliar o reasignar reserva revalida capacidad, ruta/contrato, vehículo y custodia; nunca cambia el precio aceptado.
 - Dashboard, movimientos, CSV y OpenAPI responden desde registros persistidos.
 - Archivos privados: firma MIME, límites, descarga autenticada, pertenencia al pedido, SHA-256 y auditoría.
 - Custodia: no se recolecta sin constancia; cinco intentos incorrectos quedan persistidos y bloquean el código.
@@ -32,10 +37,9 @@ Criterios:
 
 ## Panel
 `pnpm --dir apps/admin-web check`: TypeScript estricto, build Vite, Vitest para UTC/El Salvador e importes ausentes.
-`pnpm --dir apps/admin-web test:e2e`: Chromium contra API y base reales; login, zona, cliente persistido tras
-recarga, solicitud, cotización, cambio de estado, navegación de módulos, claro/oscuro y viewport móvil sin desbordamiento.
-El recorrido se amplió a confirmación con vehículo, archivo privado, verificación de código y recolección;
-otra prueba registra un vehículo y combustible en UI y comprueba el costo en Finanzas.
+`pnpm --dir apps/admin-web test:e2e`: Chromium contra API y base reales; incluye alta/directorio de clientes,
+pedido/custodia, TOTP/gestión de acceso, navegación claro/oscuro/móvil, GPS, horarios recurrentes, historial de
+repartidor, vehículos y comprobación de costos en Finanzas.
 Las capturas quedan en `apps/admin-web/test-results` y deben inspeccionarse visualmente.
 
 ## Expedientes y finanzas
@@ -65,8 +69,8 @@ Respaldar en formato custom, restaurar en base nueva, comparar pedidos/clientes/
 y confirmar extensión PostGIS. Los scripts Compose deben comprobarse también en un equipo con Docker.
 
 ## Antes del lanzamiento (no cubierto todavía)
-Pruebas de todas las funciones pendientes, carga/volumen, conectividad intermitente, notificaciones durables,
-GPS desordenado/duplicado/impreciso, archivos maliciosos, acceso por cliente/repartidor,
-recuperación y revocación de accesos, protección de datos, HTTPS, auditoría de seguridad,
+Pruebas de recuperación de contraseña y códigos TOTP de respaldo (todavía no implementados), carga/volumen,
+conectividad intermitente, entrega de notificaciones externas, GPS de campo/desordenado/duplicado/impreciso,
+archivos maliciosos, acceso por cliente/repartidor, protección de datos, HTTPS, auditoría de seguridad,
 restauración programada y validación jurídica/física/de seguros. Accesibilidad automática completa pendiente;
 el recorrido actual valida foco de diálogos, navegación móvil y contraste visual, no certificación WCAG.
