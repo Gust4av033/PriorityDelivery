@@ -15,6 +15,21 @@ Validar con profesionales en El Salvador:
 - Privacidad de remitentes/destinatarios/repartidores, geolocalización, fotografías, derechos y conservación.
 - Tratamiento de solicitudes extraordinarias nocturnas y riesgos de seguridad del repartidor.
 - Obligaciones tributarias, impuestos aplicables y futura integración de documentos fiscales autorizados.
+- Tratamiento fiscal del precio: si los importes se presentan con o sin impuesto, tasa aplicable (incluida una
+  tasa configurada en 0), base de cálculo, redondeo, comprobantes y documentación fiscal autorizada. Una tasa 0
+  configurada no es una exención ni una declaración de cumplimiento.
+- Información y precio al consumidor: presentación de tarifa base, recargos, impuestos, total, validez y
+  condiciones; consentimiento informado; claridad sobre distancias/tiempos ingresados por el operador y ausencia
+  de proveedor de navegación; prohibición de cobros posteriores a un precio aceptado. Validar si la cotización y
+  la aceptación interna satisfacen los requisitos aplicables.
+- Responsabilidad por pérdida, daño, retraso o devolución; valor declarado, límites, compensaciones, seguros,
+  mercancías excluidas/peligrosas/perecederas y plazos/procedimiento de reclamación.
+- Aceptación electrónica: firma, identidad, evidencia, conservación, versiones contractuales y acceso al texto
+  aceptado. El nombre declarado y un token de un uso no equivalen a firma certificada ni identidad verificada.
+- GPS, fotografías y evidencias: base legal, avisos, consentimiento cuando aplique, acceso, retención y
+  tratamiento de datos de repartidores, remitentes y destinatarios.
+- Revisión humana de precios, recargos, impuestos y condiciones antes de publicarlos como aprobados; registrar
+  quién revisó/aprobó y con qué referencia, sin presentar esa referencia como validación legal automática.
 - Plazos de retención, custodia de originales, modificaciones auditables y acceso a expedientes.
 
 Registrar responsable, fecha, documento revisado y versión aprobada. Solo una versión validada podrá

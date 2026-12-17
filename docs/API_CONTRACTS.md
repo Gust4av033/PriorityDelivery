@@ -31,7 +31,7 @@ Errores: ProblemDetails con `title`, `status`, ocasional `traceId`; 400 regla/va
 | `/availability` | GET (`courierId`), POST horario/bloqueo, PUT `/{id}` con motivo | Admin, Dispatcher |
 | `/availability/recurring` | POST serie de días y horas locales, limitada a 90 días | Admin, Dispatcher |
 | `/coverage` | GET, POST; PUT `/{id}` | Admin |
-| `/tariffs` | GET versiones descendentes, POST versión inmutable | Admin |
+| `/tariffs` | GET historial con estado/trazabilidad; POST borrador inactivo; POST `/{id}/publish` publicación explícita | Admin |
 | `/orders` | GET (`q`, `status`, `customerId`, `page`), POST; GET/PUT `/{id}` | Admin, Dispatcher |
 | `/orders/{id}/quotes` | POST `{version,tariffVersionId,inputs}` | Admin, Dispatcher |
 | `/orders/{id}/transition` | POST `{version,status,note,lostRequest}` | Admin, Dispatcher |
@@ -72,6 +72,29 @@ Escalar paginación de catálogos/libro antes de superar estos límites; la UI n
 `GET /orders/{id}` → `{order,quotes,history}`. `order` incluye version, estados, cargo, precio aceptado,
 asignación, ETA original/actualizado, ventanas, aceptación y snapshot. Una cotización contiene desglose,
 inputs originales, versión tarifaria, expiración y snapshot de condiciones.
+
+## Tarifas, publicación y desglose
+
+- `GET /tariffs` devuelve hasta 100 versiones descendentes con `id`, `version`, `name`, `createdAt`,
+  `createdBy`, `reason`, `status`, `isActive`, `rules` y `publication`. `status` es `Draft`, `Scheduled`,
+  `Active` o `Superseded`. `isActive` identifica la publicación más reciente con `effectiveFrom <= ahora`;
+  solo puede haber una versión activa.
+- `POST /tariffs {name,rules,reason}` crea una versión inmutable en estado `Draft`. No se usa para cotizar
+  hasta publicarla; crear no activa ni reemplaza la tarifa vigente.
+- `POST /tariffs/{id}/publish {effectiveFrom,reason,reviewReference?,approvalReference?}` publica una sola vez
+  la versión. `effectiveFrom` debe ser UTC; si es futura, la versión queda `Scheduled`. Cada publicación
+  registra `publishedBy`, `effectiveFrom`, `reason`, referencias opcionales y `createdAt`. Las referencias se
+  conservan tal como se envían y no implican validación legal.
+- `POST /orders/{id}/quotes` exige una versión publicada y vigente. Una versión sin publicar, programada o
+  histórica se rechaza para nuevas cotizaciones; las cotizaciones y pedidos existentes conservan sus reglas y
+  montos. La cotización guarda `tariffName`, `createdAt` (momento de fijación), `expiresAt`, reglas, cargo,
+  zonas y publicación en el snapshot de condiciones.
+- `price.lines[]` expone `code`, `amount`, `concept`, `quantity`, `unit`, `rate` y `calculation` cuando existen
+  datos. `price.subtotal`, `price.tax`, `price.total` y `price.taxRate` se guardan con la cotización; los
+  snapshots históricos sin metadatos siguen siendo legibles. El impuesto se calcula sobre el subtotal
+  redondeado y una tasa 0 no significa exención.
+- El consumidor no recalcula precios: presenta los importes persistidos. Las distancias, tiempos y minutos de
+  navegación son ingresados y verificados manualmente por el operador; no hay proveedor de navegación conectado.
 
 `confirm` → `{version,quoteId,courierId,reservationEnd,availabilityConfirmed,coverageConfirmed,routeCompatible,acceptedBy}`.
 La reserva se valida transaccionalmente. `availabilityConfirmed` obligatorio para Emergencia;

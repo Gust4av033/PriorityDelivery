@@ -59,11 +59,57 @@ public static class CatalogEndpoints
             var x = new CapacitySlot { CourierId = r.CourierId, Start = r.Start, End = r.End, Blocked = r.Blocked, Note = r.Note.Trim() }; db.CapacitySlots.Add(x);
             return new { x.Id, x.Version, x.CourierId, x.Start, x.End, x.Blocked, x.Note };
         })).RequireAuthorization("Operate");
-        api.MapGet("/tariffs", async (AppDbContext db) => (await db.TariffVersions.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync()).Select(Views.Tariff));
-        api.MapPost("/tariffs", (TariffRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, () =>
+        api.MapGet("/tariffs", async (AppDbContext db) =>
         {
-            Commands.Text(r.Name, "Nombre", 120); r.Rules.Validate();
-            var x = new TariffVersion { Name = r.Name.Trim(), RulesJson = Json.Write(r.Rules) }; db.TariffVersions.Add(x); return Task.FromResult(Views.Tariff(x));
+            var now = DateTimeOffset.UtcNow;
+            var versions = await db.TariffVersions.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync();
+            var ids = versions.Select(x => x.Id).ToList();
+            var publications = await db.TariffPublications.AsNoTracking().Where(x => ids.Contains(x.TariffVersionId)).ToListAsync();
+            var publicationByVersion = publications.ToDictionary(x => x.TariffVersionId);
+            var active = await ActivePublication(db, now);
+            return versions.Select(x =>
+            {
+                publicationByVersion.TryGetValue(x.Id, out var publication);
+                return Views.Tariff(x, publication, active?.TariffVersionId == x.Id, now);
+            });
+        });
+        api.MapPost("/tariffs", (TariffRequest r, AppDbContext db, Commands cmd, HttpContext ctx) => cmd.Run(r, () =>
+        {
+            Commands.Text(r.Name, "Nombre", 120); Commands.Text(r.Reason, "Motivo", 1000); r.Rules.Validate();
+            var x = new TariffVersion
+            {
+                Name = r.Name.Trim(),
+                Reason = r.Reason.Trim(),
+                CreatedBy = ctx.User.Identity!.Name!,
+                RulesJson = Json.Write(r.Rules)
+            };
+            db.TariffVersions.Add(x);
+            return Task.FromResult(Views.Tariff(x, null, false));
+        })).RequireAuthorization("Admin");
+        api.MapPost("/tariffs/{id:guid}/publish", (Guid id, TariffPublishRequest r, AppDbContext db, Commands cmd, HttpContext ctx) => cmd.Run(r, async () =>
+        {
+            Commands.Text(r.Reason, "Motivo de publicación", 1000);
+            TariffRules.Require(r.EffectiveFrom.Offset == TimeSpan.Zero, "La vigencia debe indicarse en UTC.");
+            var reviewReference = OptionalText(r.ReviewReference, "Referencia de revisión");
+            var approvalReference = OptionalText(r.ApprovalReference, "Referencia de aprobación");
+            var version = await db.TariffVersions.FindAsync(id) ?? throw new KeyNotFoundException();
+            TariffRules.Require(!await db.TariffPublications.AnyAsync(x => x.TariffVersionId == id), "Esta versión ya fue publicada; cree una nueva versión para cambiar condiciones.");
+            var now = DateTimeOffset.UtcNow;
+            var active = await ActivePublication(db, now);
+            var publication = new TariffPublication
+            {
+                TariffVersionId = version.Id,
+                PublishedBy = ctx.User.Identity!.Name!,
+                EffectiveFrom = r.EffectiveFrom,
+                Reason = r.Reason.Trim(),
+                ReviewReference = reviewReference,
+                ApprovalReference = approvalReference
+            };
+            db.TariffPublications.Add(publication);
+            var isActive = publication.EffectiveFrom <= now && (active is null
+                || publication.EffectiveFrom > active.EffectiveFrom
+                || publication.EffectiveFrom == active.EffectiveFrom);
+            return Views.Tariff(version, publication, isActive, now);
         })).RequireAuthorization("Admin");
         api.MapGet("/coverage", async (AppDbContext db) => (await db.CoverageZones.AsNoTracking().OrderBy(x => x.Level).ToListAsync()).Select(Views.Zone));
         api.MapPost("/coverage", (ZoneRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, () =>
@@ -75,6 +121,21 @@ public static class CatalogEndpoints
             var x = await db.CoverageZones.FindAsync(id) ?? throw new KeyNotFoundException(); Commands.Version(x, r.Version); SetZone(x, r); return Commands.View(() => Views.Zone(x));
         })).RequireAuthorization("Admin");
         api.MapGet("/audit", async (AppDbContext db, Guid? entityId) => await db.Audit.AsNoTracking().Where(x => entityId == null || x.EntityId == entityId).OrderByDescending(x => x.CreatedAt).Take(200).ToListAsync()).RequireAuthorization("Admin");
+    }
+    public static async Task<TariffPublication?> ActivePublication(AppDbContext db, DateTimeOffset at) =>
+        await db.TariffPublications.AsNoTracking().Include(x => x.TariffVersion)
+            .Where(x => x.EffectiveFrom <= at)
+            .OrderByDescending(x => x.EffectiveFrom).ThenByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync();
+    public static async Task<TariffVersion> ActiveTariff(AppDbContext db, DateTimeOffset at) =>
+        (await ActivePublication(db, at))?.TariffVersion
+        ?? throw new RuleViolation("No hay una tarifa publicada y vigente. Publique una versión antes de cotizar.");
+    private static string? OptionalText(string? value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var text = value.Trim();
+        TariffRules.Require(text.Length <= 2000, $"{field} excede el máximo permitido.");
+        return text;
     }
     private static void SetCustomer(Customer x, CustomerRequest r)
     {

@@ -38,7 +38,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
         foreach (var role in new[] { "Admin", "Reader" })
         { var user = new IdentityUser { UserName = $"{role}@test.invalid", Email = $"{role}@test.invalid" }; Assert.True((await users.CreateAsync(user, Password)).Succeeded); Assert.True((await users.AddToRoleAsync(user, role)).Succeeded); }
-        db.TariffVersions.Add(new TariffVersion { Name = "Test initial" }); await db.SaveChangesAsync();
+        var initial = new TariffVersion { Name = "Test initial", CreatedBy = "system:test", Reason = "Fixture inicial de pruebas" };
+        db.TariffVersions.Add(initial);
+        db.TariffPublications.Add(new TariffPublication { TariffVersion = initial, PublishedBy = "system:test", EffectiveFrom = DateTimeOffset.UtcNow.AddMinutes(-1), Reason = "Publicación inicial de prueba" });
+        await db.SaveChangesAsync();
     }
     async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
     public async Task<HttpClient> Login(string role = "Admin")
@@ -110,7 +113,8 @@ public partial class IntegrationTests(ApiFactory factory)
     private static async Task<(JsonObject Order, JsonObject Quote)> Quote(HttpClient c, JsonObject o, DateTimeOffset start)
     {
         var tariffs = await c.GetFromJsonAsync<JsonArray>("/api/tariffs");
-        var r = await Send(c, $"/orders/{Id(o)}/quotes", new QuoteRequest(Version(o), tariffs![0]!["id"]!.GetValue<Guid>(), new PriceInput(3, 2, 10, 0, false, false, start, 30))); Ok(r);
+        var active = tariffs!.Single(x => x!["isActive"]!.GetValue<bool>());
+        var r = await Send(c, $"/orders/{Id(o)}/quotes", new QuoteRequest(Version(o), active!["id"]!.GetValue<Guid>(), new PriceInput(3, 2, 10, 0, false, false, start, 30))); Ok(r);
         return (r.Body["order"]!.AsObject(), r.Body["quote"]!.AsObject());
     }
     private static async Task<Guid> Courier(HttpClient c, DateTimeOffset start, int maxOrders = 1)
@@ -147,7 +151,7 @@ public partial class IntegrationTests(ApiFactory factory)
     public async Task Real_PostGIS_rejects_outside_coverage()
     {
         using var c = await factory.Login(); var customer = await Customer(c); var r = await Send(c, "/orders", new OrderRequest(customer, "Recipient", "1234", "Origen", "Fuera", 13.70, -89.20, 40, -75, ServiceMode.Standard, Cargo, 0)); Ok(r);
-        var tariffs = await c.GetFromJsonAsync<JsonArray>("/api/tariffs"); var quote = await Send(c, $"/orders/{Id(r.Body)}/quotes", new QuoteRequest(1, tariffs![0]!["id"]!.GetValue<Guid>(), new(3, 2, 0, 0, false, false, DateTimeOffset.UtcNow.AddMinutes(10), 20)));
+        var tariffs = await c.GetFromJsonAsync<JsonArray>("/api/tariffs"); var active = tariffs!.Single(x => x!["isActive"]!.GetValue<bool>()); var quote = await Send(c, $"/orders/{Id(r.Body)}/quotes", new QuoteRequest(1, active!["id"]!.GetValue<Guid>(), new(3, 2, 0, 0, false, false, DateTimeOffset.UtcNow.AddMinutes(10), 20)));
         Assert.Equal(HttpStatusCode.BadRequest, quote.Status);
     }
     [PostgresFact]
@@ -157,7 +161,7 @@ public partial class IntegrationTests(ApiFactory factory)
         var created = await Order(c, await Customer(c)); var (quoted, quote) = await Quote(c, created, start); var pending = await Pending(c, quoted);
         var confirmed = await Send(c, $"/orders/{Id(pending)}/confirm", new ConfirmRequest(Version(pending), Id(quote), courier, start.AddHours(6), false, false, true, "Aceptante de prueba")); Ok(confirmed);
         Assert.Equal(3.50m, confirmed.Body["acceptedTotal"]!.GetValue<decimal>()); var originalEta = confirmed.Body["originalEta"]!.ToJsonString(); var window = confirmed.Body["deliveryWindowEnd"]!.ToJsonString();
-        Ok(await Send(c, "/tariffs", new TariffRequest("Revised " + Guid.NewGuid(), new TariffRules { HolidayFee = 9 })));
+        Ok(await Send(c, "/tariffs", new TariffRequest("Revised " + Guid.NewGuid(), new TariffRules { HolidayFee = 9 }, "Borrador de prueba sin publicar")));
         var eta = await Send(c, $"/orders/{Id(pending)}/eta", new EtaRequest(Version(confirmed.Body), start.AddHours(4), "Revaloración manual")); Ok(eta);
         Assert.Equal(originalEta, eta.Body["originalEta"]!.ToJsonString()); Assert.Equal(window, eta.Body["deliveryWindowEnd"]!.ToJsonString());
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/orders/{Id(pending)}/transition", new TransitionRequest(Version(eta.Body), OrderStatus.Delivered, "No puede saltar estados"))).Status);
@@ -195,6 +199,7 @@ public partial class IntegrationTests(ApiFactory factory)
     {
         using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("UPDATE \"TariffVersions\" SET \"Name\" = 'tamper'"));
+        await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("UPDATE \"TariffPublications\" SET \"Reason\" = 'tamper'"));
         await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync("DELETE FROM \"Audit\""));
     }
     [PostgresFact]
@@ -376,5 +381,109 @@ public partial class IntegrationTests(ApiFactory factory)
         await ApiFactory.Csrf(normalLogin);
         var disabled = await normalLogin.GetFromJsonAsync<JsonObject>("/api/auth/me");
         Assert.False(disabled!["twoFactorEnabled"]!.GetValue<bool>());
+    }
+    [PostgresFact]
+    public async Task Tariff_versions_are_published_explicitly_and_history_remains_fixed()
+    {
+        using var c = await Factory.Login();
+        using var reader = await Factory.Login("Reader");
+        await Coverage(c);
+        var start = DateTimeOffset.UtcNow.AddMinutes(10);
+        var customer = await Customer(c);
+        var courier = await Courier(c, start);
+
+        var initial = (await c.GetFromJsonAsync<JsonArray>("/api/tariffs"))!
+            .Single(t => t!["isActive"]!.GetValue<bool>())!.AsObject();
+        Assert.Equal("Active", initial["status"]!.GetValue<string>());
+        Assert.Equal("system:test", initial["createdBy"]!.GetValue<string>());
+        Assert.NotNull(initial["publication"]);
+        var initialId = Id(initial);
+
+        var draftResponse = await Send(c, "/tariffs", new TariffRequest(
+            "Tarifa con impuesto de prueba " + Guid.NewGuid(),
+            new TariffRules { IncludedKm = 5, TaxRate = .13m },
+            "Propuesta de prueba pendiente de publicación"));
+        Ok(draftResponse);
+        var draft = draftResponse.Body;
+        var draftId = Id(draft);
+        Assert.Equal("Draft", draft["status"]!.GetValue<string>());
+        Assert.False(draft["isActive"]!.GetValue<bool>());
+        Assert.Equal("Admin@test.invalid", draft["createdBy"]!.GetValue<string>());
+        Assert.Equal("Propuesta de prueba pendiente de publicación", draft["reason"]!.GetValue<string>());
+        Assert.Null(draft["publication"]);
+
+        var afterDraft = await c.GetFromJsonAsync<JsonArray>("/api/tariffs");
+        Assert.Equal(initialId, afterDraft!.Single(t => t!["isActive"]!.GetValue<bool>())!["id"]!.GetValue<Guid>());
+        Assert.Equal("Draft", afterDraft!.Single(t => t!["id"]!.GetValue<Guid>() == draftId)!["status"]!.GetValue<string>());
+
+        var order = await Order(c, customer);
+        var draftQuote = await Send(c, $"/orders/{Id(order)}/quotes", new QuoteRequest(
+            Version(order), draftId, new PriceInput(3, 2, 10, 0, false, false, start, 30)));
+        Assert.Equal(HttpStatusCode.BadRequest, draftQuote.Status);
+        Assert.Contains("vigente", draftQuote.Body["title"]!.GetValue<string>());
+
+        var (quotedOrder, oldQuote) = await Quote(c, order, start);
+        Assert.Equal(3.50m, oldQuote["total"]!.GetValue<decimal>());
+        var oldDelivery = oldQuote["price"]!["lines"]!.AsArray()
+            .Single(x => x!["code"]!.GetValue<string>() == "delivery")!;
+        Assert.NotNull(oldDelivery["concept"]);
+        Assert.NotNull(oldDelivery["quantity"]);
+        Assert.Equal("km", oldDelivery["unit"]!.GetValue<string>());
+        Assert.NotNull(oldDelivery["rate"]);
+        Assert.NotNull(oldDelivery["calculation"]);
+        Assert.Equal(3.50m, oldQuote["price"]!["subtotal"]!.GetValue<decimal>());
+        Assert.Equal("DRAFT", oldQuote["conditions"]!["legalStatus"]!.GetValue<string>());
+        Assert.Equal("manual-operator", oldQuote["conditions"]!["navigationSource"]!.GetValue<string>());
+        Assert.NotNull(oldQuote["conditions"]!["tariff"]);
+
+        var pending = await Pending(c, quotedOrder);
+        var confirmed = await Send(c, $"/orders/{Id(pending)}/confirm", new ConfirmRequest(
+            Version(pending), Id(oldQuote), courier, start.AddHours(6), false, false, true, "Aceptante de prueba"));
+        Ok(confirmed);
+        Assert.Equal(3.50m, confirmed.Body["acceptedTotal"]!.GetValue<decimal>());
+
+        var publishRequest = new TariffPublishRequest(
+            DateTimeOffset.UtcNow.AddSeconds(-1), "Publicación aprobada para prueba", "REV-TEST", "APR-TEST");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(reader, $"/tariffs/{draftId}/publish", publishRequest)).Status);
+        var published = await Send(c, $"/tariffs/{draftId}/publish", publishRequest);
+        Ok(published);
+        Assert.Equal("Active", published.Body["status"]!.GetValue<string>());
+        Assert.True(published.Body["isActive"]!.GetValue<bool>());
+        Assert.Equal("Admin@test.invalid", published.Body["publication"]!["publishedBy"]!.GetValue<string>());
+        Assert.Equal("Publicación aprobada para prueba", published.Body["publication"]!["reason"]!.GetValue<string>());
+        Assert.Equal("REV-TEST", published.Body["publication"]!["reviewReference"]!.GetValue<string>());
+        Assert.Equal("APR-TEST", published.Body["publication"]!["approvalReference"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/tariffs/{draftId}/publish", publishRequest with { Reason = "Repetida" })).Status);
+
+        var latest = await c.GetFromJsonAsync<JsonArray>("/api/tariffs");
+        Assert.Equal(draftId, latest!.Single(t => t!["isActive"]!.GetValue<bool>())!["id"]!.GetValue<Guid>());
+        Assert.Equal("Superseded", latest!.Single(t => t!["id"]!.GetValue<Guid>() == initialId)!["status"]!.GetValue<string>());
+
+        var newOrder = await Order(c, customer);
+        var (_, newQuote) = await Quote(c, newOrder, start);
+        Assert.Equal(3.96m, newQuote["total"]!.GetValue<decimal>());
+        Assert.Equal(.46m, newQuote["price"]!["tax"]!.GetValue<decimal>());
+        Assert.Equal(.13m, newQuote["price"]!["taxRate"]!.GetValue<decimal>());
+        Assert.Equal(5m, newQuote["conditions"]!["rules"]!["includedKm"]!.GetValue<decimal>());
+        Assert.Equal(.13m, newQuote["conditions"]!["rules"]!["taxRate"]!.GetValue<decimal>());
+
+        var oldDetail = await c.GetFromJsonAsync<JsonObject>($"/api/orders/{Id(pending)}");
+        Assert.Equal(3.50m, oldDetail!["order"]!["acceptedTotal"]!.GetValue<decimal>());
+        var keptQuote = oldDetail["quotes"]!.AsArray().Single(q => q!["id"]!.GetValue<Guid>() == Id(oldQuote))!;
+        Assert.Equal(3.50m, keptQuote["total"]!.GetValue<decimal>());
+        Assert.Equal(3m, keptQuote["conditions"]!["rules"]!["includedKm"]!.GetValue<decimal>());
+        var snapshot = JsonNode.Parse(oldDetail["order"]!["conditionsSnapshot"]!.GetValue<string>())!.AsObject();
+        Assert.Equal(3m, snapshot["rules"]!["includedKm"]!.GetValue<decimal>());
+
+        var future = await Send(c, "/tariffs", new TariffRequest(
+            "Tarifa programada " + Guid.NewGuid(), new TariffRules { TaxRate = .10m }, "Vigencia futura de prueba"));
+        Ok(future);
+        var scheduled = await Send(c, $"/tariffs/{Id(future.Body)}/publish", new TariffPublishRequest(
+            DateTimeOffset.UtcNow.AddDays(2), "Programada para prueba"));
+        Ok(scheduled);
+        Assert.Equal("Scheduled", scheduled.Body["status"]!.GetValue<string>());
+        Assert.False(scheduled.Body["isActive"]!.GetValue<bool>());
+        var stillActive = await c.GetFromJsonAsync<JsonArray>("/api/tariffs");
+        Assert.Equal(draftId, stillActive!.Single(t => t!["isActive"]!.GetValue<bool>())!["id"]!.GetValue<Guid>());
     }
 }

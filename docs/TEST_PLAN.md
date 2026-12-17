@@ -4,7 +4,9 @@
 `tests/PriorityDelivery.Tests/DomainTests.cs`: bases de modalidades, kilómetros incluidos,
 recargos desglosados, límites de retorno, festivos, Emergencia sin duplicación nocturna,
 impuesto/redondeo, límites de mercancía, fronteras horarias de El Salvador, transiciones terminales,
-custodia, intervalos contiguos/solapados y neutralización de fórmulas en CSV.
+custodia, intervalos contiguos/solapados y neutralización de fórmulas en CSV. También cubre metadatos del
+desglose (concepto, cantidad/unidad, tarifa y cálculo), compatibilidad de snapshots históricos sin esos campos,
+rechazo de cargos incluidos y límites de km/pickup/espera.
 
 ## Integración real
 `IntegrationTests.cs`: WebApplicationFactory y PostgreSQL/PostGIS real, migraciones EF, Identity, cookies y CSRF.
@@ -21,7 +23,10 @@ Criterios:
 - Dos confirmaciones simultáneas para capacidad uno: exactamente una se acepta.
 - Ruta compartida respeta valor acumulado; no admite un servicio exclusivo incompatible.
 - Incidencia después de recolección no permite cancelar/saltar custodia; devolución final no reabre.
-- Triggers impiden mutar tarifas y borrar auditoría.
+- Crear una tarifa no la activa; publicar exige motivo/vigencia UTC, registra autor y referencias opcionales, y una
+  publicación futura queda programada sin desplazar la vigente.
+- Cotizaciones y contratos conservan reglas, desglose y montos históricos; las versiones/publicaciones son inmutables.
+- Triggers impiden mutar tarifas, publicaciones y borrar auditoría.
 - Entrada nula obligatoria devuelve 400, no error de servidor.
 - Creación de usuarios idempotente sin contraseñas en respuestas ni verificadores rápidos en persistencia.
 - Baja/reactivación y cambio de rol requieren concurrencia, auditan el actor, preservan un administrador activo y revocan sesiones antiguas; Reader no administra usuarios.
@@ -36,7 +41,8 @@ Criterios:
   asignación y una avería registra incidencia en los servicios comprometidos.
 
 ## Panel
-`pnpm --dir apps/admin-web check`: TypeScript estricto, build Vite, Vitest para UTC/El Salvador e importes ausentes.
+`pnpm --dir apps/admin-web check`: TypeScript estricto, build Vite, Vitest para UTC/El Salvador, importes ausentes,
+desglose de precio (concepto/cantidad/tarifa/cálculo) y advertencia de que una tasa 0 no es exención.
 `pnpm --dir apps/admin-web test:e2e`: Chromium contra API y base reales; incluye alta/directorio de clientes,
 pedido/custodia, TOTP/gestión de acceso, navegación claro/oscuro/móvil, GPS, horarios recurrentes, historial de
 repartidor, vehículos y comprobación de costos en Finanzas.

@@ -69,7 +69,24 @@ if (args.Contains("--migrate") || args.Contains("--bootstrap"))
         {
             var user = new IdentityUser { UserName = email, Email = email, EmailConfirmed = true }; Ensure(await users.CreateAsync(user, password)); Ensure(await users.AddToRoleAsync(user, "Admin"));
         }
-        if (!await db.TariffVersions.AnyAsync()) { db.TariffVersions.Add(new TariffVersion { Name = "Tarifa inicial · límites provisionales" }); await db.SaveChangesAsync(); }
+        if (!await db.TariffVersions.AnyAsync())
+        {
+            var initial = new TariffVersion
+            {
+                Name = "Tarifa inicial · límites provisionales",
+                CreatedBy = "system:bootstrap",
+                Reason = "Versión inicial provisional; precios y condiciones pendientes de validación comercial y tributaria."
+            };
+            db.TariffVersions.Add(initial);
+            db.TariffPublications.Add(new TariffPublication
+            {
+                TariffVersion = initial,
+                PublishedBy = "system:bootstrap",
+                EffectiveFrom = DateTimeOffset.UtcNow,
+                Reason = "Publicación técnica inicial de arranque; no representa aprobación comercial ni legal."
+            });
+            await db.SaveChangesAsync();
+        }
     }
     return;
 }

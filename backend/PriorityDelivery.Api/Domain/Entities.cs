@@ -55,6 +55,18 @@ public class TariffVersion : Entity
 {
     public string Name { get; set; } = "";
     public string RulesJson { get; set; } = Json.Write(new TariffRules());
+    public string CreatedBy { get; set; } = "";
+    public string Reason { get; set; } = "";
+}
+public class TariffPublication : Entity
+{
+    public Guid TariffVersionId { get; set; }
+    public TariffVersion TariffVersion { get; set; } = null!;
+    public string PublishedBy { get; set; } = "";
+    public DateTimeOffset EffectiveFrom { get; set; }
+    public string Reason { get; set; } = "";
+    public string? ReviewReference { get; set; }
+    public string? ApprovalReference { get; set; }
 }
 public class DeliveryOrder : Entity
 {

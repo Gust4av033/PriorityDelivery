@@ -14,7 +14,8 @@ public record CustomerRequest(string Name, string Phone, string? Email, string A
 public record CourierRequest(string Name, string Phone, CourierStatus Status, decimal CapacityKg, int MaxConcurrentOrders, string Restrictions, long Version);
 public record SlotRequest(Guid CourierId, DateTimeOffset Start, DateTimeOffset End, bool Blocked, string Note);
 public record ZoneRequest(string Name, CoverageLevel Level, double[][] Coordinates, ServiceMode[] Modes, int StartHour, int EndHour, string Restrictions, bool Active, long Version);
-public record TariffRequest(string Name, TariffRules Rules);
+public record TariffRequest(string Name, TariffRules Rules, string Reason);
+public record TariffPublishRequest(DateTimeOffset EffectiveFrom, string Reason, string? ReviewReference = null, string? ApprovalReference = null);
 public record OrderRequest(Guid CustomerId, string RecipientName, string RecipientPhone, string PickupAddress, string DeliveryAddress, double PickupLat, double PickupLng, double DeliveryLat, double DeliveryLng, ServiceMode Mode, Cargo Cargo, long Version);
 public record QuoteRequest(long Version, Guid TariffVersionId, PriceInput Inputs);
 public record TransitionRequest(long Version, OrderStatus Status, string Note, bool LostRequest = false);
@@ -27,8 +28,34 @@ public static class Views
     public static object Customer(Customer x) => new { x.Id, x.Version, x.Name, x.Phone, x.Email, x.Address, x.Business, x.Active };
     public static object Courier(Courier x) => new { x.Id, x.Version, x.Name, x.Phone, x.Status, x.CapacityKg, x.MaxConcurrentOrders, x.Restrictions, x.VehicleId };
     public static object Zone(CoverageZone x) => new { x.Id, x.Version, x.Name, x.Level, Coordinates = x.Boundary.Coordinates.Select(c => new[] { c.X, c.Y }), Modes = Json.Read<ServiceMode[]>(x.ModesJson), x.StartHour, x.EndHour, x.Restrictions, x.Active };
-    public static object Tariff(TariffVersion x) => new { x.Id, x.Name, x.CreatedAt, Rules = Json.Read<TariffRules>(x.RulesJson) };
-    public static object Quote(Quote x) => new { x.Id, x.OrderId, x.TariffVersionId, x.CreatedAt, x.ExpiresAt, x.Total, x.ManualCoverageRequired, Inputs = Json.Read<PriceInput>(x.InputsJson), Price = Json.Read<PriceResult>(x.PriceJson), Conditions = Json.Read<object>(x.ConditionsJson) };
+    public static object Tariff(TariffVersion x, TariffPublication? publication, bool isActive, DateTimeOffset? at = null)
+    {
+        var now = at ?? DateTimeOffset.UtcNow;
+        var status = publication is null ? "Draft" : publication.EffectiveFrom > now ? "Scheduled" : isActive ? "Active" : "Superseded";
+        return new
+        {
+            x.Id,
+            x.Version,
+            x.Name,
+            x.CreatedAt,
+            x.CreatedBy,
+            x.Reason,
+            Status = status,
+            IsActive = isActive,
+            Rules = Json.Read<TariffRules>(x.RulesJson),
+            Publication = publication is null ? (object?)null : new
+            {
+                publication.Id,
+                publication.PublishedBy,
+                publication.EffectiveFrom,
+                publication.Reason,
+                publication.ReviewReference,
+                publication.ApprovalReference,
+                publication.CreatedAt
+            }
+        };
+    }
+    public static object Quote(Quote x) => new { x.Id, x.OrderId, x.TariffVersionId, TariffName = x.TariffVersion?.Name, x.CreatedAt, x.ExpiresAt, x.Total, x.ManualCoverageRequired, Inputs = Json.Read<PriceInput>(x.InputsJson), Price = Json.Read<PriceResult>(x.PriceJson), Conditions = Json.Read<object>(x.ConditionsJson) };
     public static object Order(DeliveryOrder x) => new
     {
         x.VehicleId,

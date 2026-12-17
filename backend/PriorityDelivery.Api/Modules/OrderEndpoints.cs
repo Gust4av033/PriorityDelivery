@@ -19,7 +19,7 @@ public static class OrderEndpoints
         api.MapGet("/orders/{id:guid}", async (Guid id, AppDbContext db) =>
         {
             var x = await db.Orders.AsNoTracking().Include(x => x.Customer).Include(x => x.Courier).SingleOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
-            var quotes = await db.Quotes.AsNoTracking().Where(q => q.OrderId == id).OrderByDescending(q => q.CreatedAt).ToListAsync();
+            var quotes = await db.Quotes.AsNoTracking().Include(q => q.TariffVersion).Where(q => q.OrderId == id).OrderByDescending(q => q.CreatedAt).ToListAsync();
             var history = await db.OrderEvents.AsNoTracking().Where(e => e.OrderId == id).OrderBy(e => e.CreatedAt).Select(e => new { e.Id, e.From, e.To, e.Actor, e.Note, e.CreatedAt }).ToListAsync();
             return new { order = Views.Order(x), quotes = quotes.Select(Views.Quote), history };
         });
@@ -40,21 +40,53 @@ public static class OrderEndpoints
             var x = await db.Orders.FindAsync(id) ?? throw new KeyNotFoundException(); Commands.Version(x, r.Version);
             TariffRules.Require(x.AcceptedQuoteId == null && x.Status is OrderStatus.Requested or OrderStatus.Quoted or OrderStatus.PendingConfirmation or OrderStatus.Scheduled, "Este pedido no admite nuevas cotizaciones.");
             var tariff = await db.TariffVersions.FindAsync(r.TariffVersionId) ?? throw new KeyNotFoundException();
-            var latest = await db.TariffVersions.OrderByDescending(t => t.CreatedAt).FirstAsync();
-            TariffRules.Require(tariff.Id == latest.Id, "Use la versión vigente para nuevas cotizaciones.");
-            TariffRules.Require(r.Inputs.ServiceAt.Offset == TimeSpan.Zero && r.Inputs.ServiceAt >= DateTimeOffset.UtcNow && r.Inputs.ServiceAt < DateTimeOffset.UtcNow.AddDays(90), "Programe el servicio en UTC, entre ahora y 90 días.");
+            var now = DateTimeOffset.UtcNow;
+            var publication = await CatalogEndpoints.ActivePublication(db, now) ?? throw new RuleViolation("No hay una tarifa publicada y vigente. Publique una versión antes de cotizar.");
+            TariffRules.Require(tariff.Id == publication.TariffVersionId, "Use la versión de tarifa publicada y vigente para nuevas cotizaciones.");
+            TariffRules.Require(r.Inputs.ServiceAt.Offset == TimeSpan.Zero && r.Inputs.ServiceAt >= now && r.Inputs.ServiceAt < now.AddDays(90), "Programe el servicio en UTC, entre ahora y 90 días.");
             var zones = await Coverage(db, x, r.Inputs.ServiceAt);
-            var rules = Json.Read<TariffRules>(tariff.RulesJson); var price = Pricing.Calculate(rules, x.Mode, Json.Read<Cargo>(x.CargoJson), r.Inputs);
+            var rules = Json.Read<TariffRules>(tariff.RulesJson); var cargo = Json.Read<Cargo>(x.CargoJson); var price = Pricing.Calculate(rules, x.Mode, cargo, r.Inputs);
             var quote = new Quote
             {
                 OrderId = x.Id,
                 TariffVersionId = tariff.Id,
+                TariffVersion = tariff,
+                CreatedAt = now,
                 InputsJson = Json.Write(r.Inputs),
                 PriceJson = Json.Write(price),
                 Total = price.Total,
-                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(rules.QuoteValidityMinutes),
+                ExpiresAt = now.AddMinutes(rules.QuoteValidityMinutes),
                 ManualCoverageRequired = zones.Any(z => z.Level != CoverageLevel.A),
-                ConditionsJson = Json.Write(new { legalStatus = "DRAFT", notice = "Borrador operativo pendiente de validación jurídica. No habilita lanzamiento comercial.", mode = x.Mode, rules, cargo = Json.Read<Cargo>(x.CargoJson), pickupAddress = x.PickupAddress, deliveryAddress = x.DeliveryAddress, zones = zones.Select(Views.Zone), navigationSource = "manual-operator" })
+                ConditionsJson = Json.Write(new
+                {
+                    legalStatus = "DRAFT",
+                    notice = "Borrador operativo pendiente de validación jurídica y tributaria. No habilita lanzamiento comercial.",
+                    mode = x.Mode,
+                    tariff = new
+                    {
+                        tariff.Id,
+                        tariff.Name,
+                        tariff.CreatedAt,
+                        tariff.CreatedBy,
+                        tariff.Reason,
+                        Publication = new
+                        {
+                            publication.PublishedBy,
+                            publication.EffectiveFrom,
+                            publication.Reason,
+                            publication.ReviewReference,
+                            publication.ApprovalReference
+                        }
+                    },
+                    rules,
+                    cargo,
+                    pickupAddress = x.PickupAddress,
+                    deliveryAddress = x.DeliveryAddress,
+                    zones = zones.Select(Views.Zone),
+                    navigationSource = "manual-operator",
+                    navigationNotice = "Distancias, tiempos y navegación ingresados y verificados por el operador; no hay proveedor de navegación conectado.",
+                    priceCurrency = price.Currency
+                })
             };
             db.Quotes.Add(quote); var old = x.Status; x.Status = OrderStatus.Quoted; x.CurrentQuoteId = quote.Id; x.ServiceAt = r.Inputs.ServiceAt;
             Event(db, x, old, "Cotización emitida; distancia y navegación registradas por el operador.", ctx);
@@ -138,7 +170,7 @@ public static class OrderEndpoints
         var customer = await db.Customers.FindAsync(r.CustomerId) ?? throw new KeyNotFoundException(); TariffRules.Require(customer.Active, "El cliente está inactivo.");
         Commands.Text(r.RecipientName, "Destinatario", 160); Commands.Text(r.RecipientPhone, "Teléfono", 40); Commands.Text(r.PickupAddress, "Recolección"); Commands.Text(r.DeliveryAddress, "Entrega");
         TariffRules.Require(Enum.IsDefined(r.Mode), "Modalidad inválida.");
-        var tariff = await db.TariffVersions.OrderByDescending(t => t.CreatedAt).FirstAsync(); Pricing.ValidateCargo(r.Cargo, Json.Read<TariffRules>(tariff.RulesJson));
+        var tariff = await CatalogEndpoints.ActiveTariff(db, DateTimeOffset.UtcNow); Pricing.ValidateCargo(r.Cargo, Json.Read<TariffRules>(tariff.RulesJson));
         x.CustomerId = customer.Id; x.RecipientName = r.RecipientName; x.RecipientPhone = r.RecipientPhone; x.PickupAddress = r.PickupAddress; x.DeliveryAddress = r.DeliveryAddress;
         x.Pickup = CatalogEndpoints.Point(r.PickupLat, r.PickupLng); x.Destination = CatalogEndpoints.Point(r.DeliveryLat, r.DeliveryLng); x.Mode = r.Mode; x.CargoJson = Json.Write(r.Cargo);
     }

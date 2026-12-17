@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -77,8 +78,18 @@ public record TariffRules
 
 public record Cargo(string Description, PackageSize Size, decimal WeightKg, decimal LengthCm, decimal WidthCm, decimal HeightCm, decimal DeclaredValue, string ExteriorCondition, string? Seal);
 public record PriceInput(decimal DeliveryKm, decimal PickupKm, int WaitMinutes, decimal ReturnKm, bool Interdepartmental, bool Holiday, DateTimeOffset ServiceAt, int NavigationMinutes);
-public record PriceLine(string Code, decimal Amount);
-public record PriceResult(string Currency, IReadOnlyList<PriceLine> Lines, decimal Subtotal, decimal Tax, decimal Total);
+public record PriceLine(string Code, decimal Amount)
+{
+    public string? Concept { get; init; }
+    public decimal? Quantity { get; init; }
+    public string? Unit { get; init; }
+    public decimal? Rate { get; init; }
+    public string? Calculation { get; init; }
+}
+public record PriceResult(string Currency, IReadOnlyList<PriceLine> Lines, decimal Subtotal, decimal Tax, decimal Total)
+{
+    public decimal? TaxRate { get; init; }
+}
 
 public static class Pricing
 {
@@ -92,26 +103,81 @@ public static class Pricing
         TariffRules.Require(cargo.WeightKg > 0 && cargo.WeightKg <= rules.MaxWeightKg && cargo.DeclaredValue >= 0 && cargo.DeclaredValue <= rules.MaxDeclaredValue, "Mercancía fuera de los límites provisionales de peso o valor.");
         TariffRules.Require(cargo.LengthCm > 0 && cargo.LengthCm <= rules.MaxLengthCm && cargo.WidthCm > 0 && cargo.WidthCm <= rules.MaxWidthCm && cargo.HeightCm > 0 && cargo.HeightCm <= rules.MaxHeightCm, "Dimensiones fuera de los límites provisionales.");
     }
+    private static string ModeName(ServiceMode mode) => mode switch
+    {
+        ServiceMode.Standard => "Estándar",
+        ServiceMode.Express => "Express",
+        ServiceMode.Urgent => "Urgente directo",
+        ServiceMode.Emergency => "Emergencia 24/7",
+        _ => mode.ToString()
+    };
+    private static string Num(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string Amount(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+    private static PriceLine Line(string code, decimal quantity, string unit, decimal rate, string concept, string calculation)
+    {
+        var amount = Money(quantity * rate);
+        return new PriceLine(code, amount)
+        {
+            Concept = concept,
+            Quantity = quantity,
+            Unit = unit,
+            Rate = rate,
+            Calculation = calculation
+        };
+    }
     public static PriceResult Calculate(TariffRules rules, ServiceMode mode, Cargo cargo, PriceInput input)
     {
         rules.Validate(); ValidateCargo(cargo, rules);
         TariffRules.Require(Enum.IsDefined(mode), "Modalidad inválida.");
         TariffRules.Require(input.DeliveryKm >= 0 && input.PickupKm >= 0 && input.ReturnKm >= 0 && input.WaitMinutes >= 0 && input.NavigationMinutes > 0 && input.DeliveryKm <= 1000 && input.PickupKm <= 1000 && input.ReturnKm <= 1000 && input.WaitMinutes <= 1440 && input.NavigationMinutes <= 1440, "Distancia, espera o navegación inválida.");
         var price = rules.Modes[mode];
-        // Solo el tramo de entrega que excede 20 km habilita retorno imputable.
-        var returnKm = input.Interdepartmental ? Math.Min(input.ReturnKm, Math.Max(0, input.DeliveryKm - rules.ReturnThresholdKm)) : 0;
+        var extraDeliveryKm = Math.Max(0, input.DeliveryKm - rules.IncludedKm);
+        var extraPickupKm = Math.Max(0, input.PickupKm - rules.PickupIncludedKm);
+        var extraWaitMinutes = Math.Max(0, input.WaitMinutes - rules.FreeWaitMinutes);
+        var packageFee = cargo.Size switch { PackageSize.Medium => rules.MediumFee, PackageSize.Large => rules.LargeFee, _ => 0 };
+        var packageName = cargo.Size switch { PackageSize.Medium => "mediano", PackageSize.Large => "grande", _ => "pequeño" };
+        // Solo el tramo de entrega que excede el umbral configurable habilita retorno imputable.
+        var maxReturnKm = Math.Max(0, input.DeliveryKm - rules.ReturnThresholdKm);
+        var returnKm = input.Interdepartmental ? Math.Min(input.ReturnKm, maxReturnKm) : 0;
+        var nightApplies = mode != ServiceMode.Emergency && IsNight(input.ServiceAt);
+
+        var deliveryCalculation = extraDeliveryKm > 0
+            ? $"({Num(input.DeliveryKm)} km − {Num(rules.IncludedKm)} km incluidos) = {Num(extraDeliveryKm)} km × USD {Num(price.PerKm)}/km = USD {Amount(Money(extraDeliveryKm * price.PerKm))}"
+            : $"Sin excedente: {Num(input.DeliveryKm)} km dentro de los {Num(rules.IncludedKm)} km incluidos";
+        var pickupCalculation = extraPickupKm > 0
+            ? $"({Num(input.PickupKm)} km − {Num(rules.PickupIncludedKm)} km incluidos) = {Num(extraPickupKm)} km × USD {Num(rules.PickupPerKm)}/km = USD {Amount(Money(extraPickupKm * rules.PickupPerKm))}"
+            : $"Sin excedente: {Num(input.PickupKm)} km dentro de los {Num(rules.PickupIncludedKm)} km incluidos";
+        var waitCalculation = extraWaitMinutes > 0
+            ? $"({input.WaitMinutes} min − {rules.FreeWaitMinutes} min incluidos) = {Num(extraWaitMinutes)} min × USD {Num(rules.WaitPerMinute)}/min = USD {Amount(Money(extraWaitMinutes * rules.WaitPerMinute))}"
+            : $"Sin excedente: {input.WaitMinutes} min dentro de los {rules.FreeWaitMinutes} min incluidos";
+        var returnCalculation = !input.Interdepartmental
+            ? "No aplica: el servicio no fue marcado como interdepartamental"
+            : input.DeliveryKm <= rules.ReturnThresholdKm
+                ? $"No aplica: {Num(input.DeliveryKm)} km de entrega no superan el umbral de {Num(rules.ReturnThresholdKm)} km"
+                : $"mín({Num(input.ReturnKm)} km de retorno, {Num(maxReturnKm)} km habilitados) = {Num(returnKm)} km × USD {Num(rules.ReturnPerKm)}/km = USD {Amount(Money(returnKm * rules.ReturnPerKm))}";
+        var holidayCalculation = input.Holiday
+            ? $"1 servicio × USD {Num(rules.HolidayFee)} = USD {Amount(Money(rules.HolidayFee))}"
+            : "No aplica: el operador no declaró día festivo";
+        var nightCalculation = nightApplies
+            ? $"1 servicio × USD {Num(rules.NightFee)} = USD {Amount(Money(rules.NightFee))}"
+            : mode == ServiceMode.Emergency
+                ? "No aplica: Emergencia no acumula recargo nocturno"
+                : "No aplica: inicio fuera de 21:00–06:00 (hora de El Salvador)";
+
         var lines = new List<PriceLine>
         {
-            new("base", price.Base), new("delivery", Math.Max(0, input.DeliveryKm - rules.IncludedKm) * price.PerKm),
-            new("pickup", Math.Max(0, input.PickupKm - rules.PickupIncludedKm) * rules.PickupPerKm),
-            new("wait", Math.Max(0, input.WaitMinutes - rules.FreeWaitMinutes) * rules.WaitPerMinute),
-            new("package", cargo.Size switch { PackageSize.Medium => rules.MediumFee, PackageSize.Large => rules.LargeFee, _ => 0 }),
-            new("return", returnKm * rules.ReturnPerKm), new("holiday", input.Holiday ? rules.HolidayFee : 0),
-            new("night", mode != ServiceMode.Emergency && IsNight(input.ServiceAt) ? rules.NightFee : 0)
+            Line("base", 1, "servicio", price.Base, $"Tarifa base · {ModeName(mode)}", $"1 servicio × USD {Num(price.Base)} = USD {Amount(Money(price.Base))}"),
+            Line("delivery", extraDeliveryKm, "km", price.PerKm, $"Km adicionales de entrega (incluye {Num(rules.IncludedKm)} km)", deliveryCalculation),
+            Line("pickup", extraPickupKm, "km", rules.PickupPerKm, $"Km adicionales hasta recolección (incluye {Num(rules.PickupIncludedKm)} km)", pickupCalculation),
+            Line("wait", extraWaitMinutes, "min", rules.WaitPerMinute, $"Espera adicional (incluye {rules.FreeWaitMinutes} min sin recargo)", waitCalculation),
+            Line("package", 1, "envío", packageFee, $"Recargo por tamaño {packageName}", $"1 envío × USD {Num(packageFee)} = USD {Amount(Money(packageFee))}"),
+            Line("return", returnKm, "km", rules.ReturnPerKm, $"Retorno interdepartamental (umbral de entrega: {Num(rules.ReturnThresholdKm)} km)", returnCalculation),
+            Line("holiday", input.Holiday ? 1 : 0, "servicio", rules.HolidayFee, "Recargo por día festivo (declarado por el operador)", holidayCalculation),
+            Line("night", nightApplies ? 1 : 0, "servicio", rules.NightFee, "Recargo nocturno (21:00–06:00 hora de El Salvador; no aplica a Emergencia)", nightCalculation)
         };
-        lines = lines.Select(x => x with { Amount = Money(x.Amount) }).ToList();
-        var subtotal = lines.Sum(x => x.Amount); var tax = Money(subtotal * rules.TaxRate);
-        return new("USD", lines, subtotal, tax, subtotal + tax);
+        var subtotal = lines.Sum(x => x.Amount);
+        var tax = Money(subtotal * rules.TaxRate);
+        return new PriceResult("USD", lines, subtotal, tax, subtotal + tax) { TaxRate = rules.TaxRate };
     }
 }
 

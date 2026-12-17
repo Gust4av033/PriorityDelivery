@@ -68,4 +68,107 @@ public class DomainTests
     [InlineData("normal", "\"normal\"")]
     [InlineData("a\"b", "\"a\"\"b\"")]
     public void Csv_escapes_formula_injection(string input, string expected) => Assert.Equal(expected, ReportingEndpoints.Csv(input));
+
+    [Fact]
+    public void Breakdown_exposes_concept_quantity_unit_rate_and_calculation()
+    {
+        var price = Pricing.Calculate(new(), ServiceMode.Standard, Small with { Size = PackageSize.Medium },
+            Day with { DeliveryKm = 5, PickupKm = 4, WaitMinutes = 12, Holiday = true });
+        Assert.Equal(8, price.Lines.Count);
+        Assert.Equal(0m, price.TaxRate);
+        var delivery = price.Lines.Single(x => x.Code == "delivery");
+        Assert.Equal("Km adicionales de entrega (incluye 3 km)", delivery.Concept);
+        Assert.Equal(2m, delivery.Quantity);
+        Assert.Equal("km", delivery.Unit);
+        Assert.Equal(.35m, delivery.Rate);
+        Assert.Equal(0.70m, delivery.Amount);
+        Assert.Contains("2 km × USD 0.35/km = USD 0.70", delivery.Calculation);
+        var wait = price.Lines.Single(x => x.Code == "wait");
+        Assert.Equal(2m, wait.Quantity);
+        Assert.Equal("min", wait.Unit);
+        Assert.Contains("2 min × USD 0.15/min = USD 0.30", wait.Calculation);
+        Assert.Equal("servicio", price.Lines.Single(x => x.Code == "base").Unit);
+        Assert.Equal("envío", price.Lines.Single(x => x.Code == "package").Unit);
+    }
+
+    [Fact]
+    public void Included_km_pickup_and_wait_boundaries_are_not_charged()
+    {
+        var price = Pricing.Calculate(new(), ServiceMode.Standard, Small, Day);
+        Assert.Equal(3.50m, price.Total);
+        foreach (var code in new[] { "delivery", "pickup", "wait", "package", "return", "holiday", "night" })
+        {
+            var line = price.Lines.Single(x => x.Code == code);
+            Assert.Equal(0m, line.Amount);
+            Assert.False(string.IsNullOrWhiteSpace(line.Calculation));
+        }
+        foreach (var code in new[] { "delivery", "pickup", "wait" })
+            Assert.Contains("Sin excedente", price.Lines.Single(x => x.Code == code).Calculation);
+    }
+
+    [Fact]
+    public void Fractional_excess_is_rounded_away_from_zero_per_line()
+    {
+        var price = Pricing.Calculate(new(), ServiceMode.Standard, Small, Day with { DeliveryKm = 3.1m });
+        var delivery = price.Lines.Single(x => x.Code == "delivery");
+        Assert.Equal(.1m, delivery.Quantity);
+        Assert.Equal(.04m, delivery.Amount);
+        Assert.Equal(3.54m, price.Subtotal);
+        Assert.Equal(3.54m, price.Total);
+    }
+
+    [Fact]
+    public void Configured_rules_are_applied_instead_of_hardcoded_values_and_tax_uses_subtotal()
+    {
+        var rules = new TariffRules
+        {
+            IncludedKm = 5, PickupIncludedKm = 1, PickupPerKm = .50m,
+            FreeWaitMinutes = 5, WaitPerMinute = .20m, MediumFee = 1.50m, LargeFee = 3.00m,
+            ReturnPerKm = .40m, ReturnThresholdKm = 10, HolidayFee = 2.50m, NightFee = 4.00m, TaxRate = .13m
+        };
+        var input = Day with { DeliveryKm = 8, PickupKm = 4, WaitMinutes = 12, ReturnKm = 5, Interdepartmental = true, Holiday = true };
+        var price = Pricing.Calculate(rules, ServiceMode.Standard, Small with { Size = PackageSize.Large }, input);
+        Assert.Equal(1.05m, price.Lines.Single(x => x.Code == "delivery").Amount);
+        Assert.Equal(1.50m, price.Lines.Single(x => x.Code == "pickup").Amount);
+        Assert.Equal(1.40m, price.Lines.Single(x => x.Code == "wait").Amount);
+        Assert.Equal(3.00m, price.Lines.Single(x => x.Code == "package").Amount);
+        Assert.Equal(0m, price.Lines.Single(x => x.Code == "return").Amount);
+        Assert.Equal(2.50m, price.Lines.Single(x => x.Code == "holiday").Amount);
+        Assert.Equal(0m, price.Lines.Single(x => x.Code == "night").Amount);
+        Assert.Equal(12.95m, price.Subtotal);
+        Assert.Equal(.13m, price.TaxRate);
+        Assert.Equal(1.68m, price.Tax);
+        Assert.Equal(14.63m, price.Total);
+    }
+
+    [Fact]
+    public void Large_package_fee_is_itemized_and_night_fee_only_when_configured()
+    {
+        var day = Pricing.Calculate(new(), ServiceMode.Standard, Small with { Size = PackageSize.Large }, Day);
+        Assert.Equal(2.50m, day.Lines.Single(x => x.Code == "package").Amount);
+        Assert.Equal(6.00m, day.Total);
+        var night = Pricing.Calculate(new TariffRules { NightFee = 2m }, ServiceMode.Express, Small,
+            Day with { ServiceAt = DateTimeOffset.Parse("2026-12-09T04:00:00Z") });
+        Assert.Equal(2m, night.Lines.Single(x => x.Code == "night").Amount);
+        Assert.Equal(7m, night.Total);
+    }
+
+    [Fact]
+    public void Historical_price_json_without_breakdown_metadata_remains_readable()
+    {
+        const string legacy = """{"currency":"USD","lines":[{"code":"base","amount":3.50},{"code":"delivery","amount":0.70}],"subtotal":4.20,"tax":0,"total":4.20}""";
+        var old = Json.Read<PriceResult>(legacy);
+        Assert.Equal(2, old.Lines.Count);
+        Assert.Null(old.Lines[0].Concept);
+        Assert.Null(old.Lines[0].Quantity);
+        Assert.Null(old.TaxRate);
+        Assert.Equal(4.20m, old.Total);
+        var current = Pricing.Calculate(new(), ServiceMode.Standard, Small, Day with { DeliveryKm = 5 });
+        var roundTrip = Json.Read<PriceResult>(Json.Write(current));
+        Assert.Equal(current.Lines.Count, roundTrip.Lines.Count);
+        Assert.Equal("Km adicionales de entrega (incluye 3 km)", roundTrip.Lines.Single(x => x.Code == "delivery").Concept);
+        Assert.Equal(2m, roundTrip.Lines.Single(x => x.Code == "delivery").Quantity);
+        Assert.Equal(.35m, roundTrip.Lines.Single(x => x.Code == "delivery").Rate);
+        Assert.Equal(0m, roundTrip.TaxRate);
+    }
 }

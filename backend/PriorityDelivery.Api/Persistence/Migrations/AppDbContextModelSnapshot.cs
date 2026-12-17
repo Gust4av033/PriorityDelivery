@@ -1534,6 +1534,51 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.ToTable("Quotes");
                 });
 
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TariffPublication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ApprovalReference")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PublishedBy")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ReviewReference")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("TariffVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TariffVersionId")
+                        .IsUnique();
+
+                    b.ToTable("TariffPublications");
+                });
+
             modelBuilder.Entity("PriorityDelivery.Api.Domain.TariffVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1543,7 +1588,17 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -2306,6 +2361,17 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Order");
+
+                    b.Navigation("TariffVersion");
+                });
+
+            modelBuilder.Entity("PriorityDelivery.Api.Domain.TariffPublication", b =>
+                {
+                    b.HasOne("PriorityDelivery.Api.Domain.TariffVersion", "TariffVersion")
+                        .WithMany()
+                        .HasForeignKey("TariffVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("TariffVersion");
                 });

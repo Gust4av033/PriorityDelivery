@@ -15,6 +15,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     public DbSet<CapacitySlot> CapacitySlots => Set<CapacitySlot>();
     public DbSet<CoverageZone> CoverageZones => Set<CoverageZone>();
     public DbSet<TariffVersion> TariffVersions => Set<TariffVersion>();
+    public DbSet<TariffPublication> TariffPublications => Set<TariffPublication>();
     public DbSet<DeliveryOrder> Orders => Set<DeliveryOrder>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
@@ -46,6 +47,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
     {
         base.OnModelCreating(b);
         b.HasPostgresExtension("postgis");
+        b.Entity<TariffPublication>().HasIndex(x => x.TariffVersionId).IsUnique();
         b.Entity<CustomerContact>().HasIndex(x => new { x.CustomerId, x.Active });
         b.Entity<CustomerAddress>().HasIndex(x => new { x.CustomerId, x.Active });
         b.Entity<CustomerAddress>().Property(x => x.Location).HasColumnType("geometry(Point,4326)");
@@ -113,7 +115,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, IHttpCo
                     property.CurrentValue = new DateTimeOffset(instant.UtcTicks - instant.UtcTicks % 10, TimeSpan.Zero);
             if (entry.State == EntityState.Deleted) throw new RuleViolation("No se permite eliminar registros operativos.");
             if (entry.Entity is AuditEntry or IdempotencyRecord) continue;
-            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement or LegalDocument or LegalDossier or LegalAcceptance or TelemetryEvent or OrderRoute or TrackingNotice or NoticeAcknowledgement)
+            if (entry.State == EntityState.Modified && entry.Entity is TariffVersion or TariffPublication or Quote or OrderEvent or LedgerEntry or PriorityDelivery.Api.Domain.Evidence or CustodyReceipt or VehicleLog or CaseEvent or PriorityDelivery.Api.Domain.CaseEvidence or OrderMeasurement or LegalDocument or LegalDossier or LegalAcceptance or TelemetryEvent or OrderRoute or TrackingNotice or NoticeAcknowledgement)
                 throw new RuleViolation("El registro es inmutable; agregue una nueva versión o movimiento.");
             if (entry.State == EntityState.Modified) entry.Entity.Version++;
             var fields = entry.Properties.Where(p => entry.State == EntityState.Added || p.IsModified)

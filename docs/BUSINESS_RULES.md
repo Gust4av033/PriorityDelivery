@@ -16,10 +16,20 @@
 - Recargo nocturno inicial **0** porque el encargo no fija importe. Es configurable y nunca se suma a Emergencia.
 - Impuesto inicial **0**, sin afirmar exención ni cumplimiento tributario. Configurar solo tras validación profesional.
 - `decimal` en backend; redondeo de cada concepto a centavos, alejándose de cero; impuesto sobre subtotal redondeado.
-- Una nueva tarifa crea una versión inmutable. Solo la última se usa para nuevas cotizaciones.
-- Cotizaciones válidas 30 min (configurable). La aceptación conserva tarifa, desglose, cargo, zonas y condiciones.
-  Cambiar configuración no altera una cotización aún válida ni un contrato aceptado.
-- No se recalcula automáticamente la espera real ni se añaden cobros a un precio aceptado. Ajustes comerciales posteriores están pendientes.
+- Una nueva tarifa crea una versión inmutable en borrador, con autor y motivo. No se activa silenciosamente:
+  se usa para nuevas cotizaciones solo después de una publicación explícita con vigencia UTC, motivo y
+  referencias opcionales de revisión/aprobación. La tarifa activa es la publicación más reciente cuya vigencia
+  ya comenzó; las demás quedan programadas o históricas.
+- Las referencias de revisión/aprobación se registran tal como se proporcionan y no equivalen a validación
+  jurídica, contable, comercial ni de seguros.
+- Cotizaciones válidas 30 min (configurable). La aceptación conserva tarifa, reglas, desglose, cargo, zonas y
+  condiciones. Cambiar configuración no altera una cotización aún válida ni un contrato aceptado.
+- El desglose muestra concepto, cantidad/unidad, tarifa aplicada, cálculo, subtotal, tasa y monto de impuesto,
+  y total. Los importes se fijan al emitir la cotización y no se recalculan al cambiar el tarifario. Una
+  cotización aceptada no admite cobros posteriores. Las distancias y tiempos son ingresados/verificados por el
+  operador; no existe proveedor de navegación conectado.
+- No se recalcula automáticamente la espera real ni se añaden cobros a un precio aceptado. Ajustes comerciales
+  posteriores están pendientes de definición y validación humana.
 
 ## Tiempo, cobertura y capacidad
 - Persistir instantes UTC, presentar en `America/El_Salvador`; no depender de la zona horaria del navegador/servidor.

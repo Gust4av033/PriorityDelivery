@@ -19,7 +19,7 @@ Solicitudes que contienen contraseñas usan verificador PBKDF2 con sal para idem
 Un bloqueo global serializa decisiones de capacidad entre instancias; apropiado para la operación inicial.
 Evolucionar a bloqueos por repartidor/pedido solo con pruebas de aislamiento equivalentes.
 
-Eventos, cotizaciones, tarifas, libro y auditoría son append-only tanto en EF como con triggers PostgreSQL.
+Eventos, cotizaciones, tarifas, publicaciones de tarifas, libro y auditoría son append-only tanto en EF como con triggers PostgreSQL.
 El contrato aceptado y sus ventanas quedan protegidos por trigger. La API no ofrece borrado de pedidos.
 Los hashes no reemplazan controles de acceso ni convierten la aceptación interna en firma jurídica.
 

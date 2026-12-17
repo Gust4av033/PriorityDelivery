@@ -119,14 +119,33 @@ export interface PriceInput {
   serviceAt: string;
   navigationMinutes: number;
 }
+export interface PriceLine {
+  code: string;
+  amount: number;
+  concept?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  rate?: number | null;
+  calculation?: string | null;
+}
+export interface PriceResult {
+  currency?: string;
+  lines: PriceLine[];
+  subtotal: number;
+  tax: number;
+  total: number;
+  taxRate?: number | null;
+}
 export interface Quote {
   id: string;
   tariffVersionId: string;
+  tariffName?: string | null;
+  createdAt: string;
   total: number;
   expiresAt: string;
   manualCoverageRequired: boolean;
   inputs: PriceInput;
-  price: { lines: { code: string; amount: number }[]; subtotal: number; tax: number; total: number };
+  price: PriceResult;
   conditions: unknown;
 }
 export interface History {
@@ -142,11 +161,61 @@ export interface Detail {
   quotes: Quote[];
   history: History[];
 }
+export interface TariffRules {
+  modes: Record<Mode, { base: number; perKm: number }>;
+  includedKm: number;
+  pickupIncludedKm: number;
+  pickupPerKm: number;
+  freeWaitMinutes: number;
+  waitPerMinute: number;
+  mediumFee: number;
+  largeFee: number;
+  returnPerKm: number;
+  returnThresholdKm: number;
+  holidayFee: number;
+  nightFee: number;
+  taxRate: number;
+  dayEtaMarginMinutes: number;
+  nightEtaMarginMinutes: number;
+  maxDeclaredValue: number;
+  maxAccumulatedValue: number;
+  maxWeightKg: number;
+  maxLengthCm: number;
+  maxWidthCm: number;
+  maxHeightCm: number;
+  quoteValidityMinutes: number;
+  stopMinutes: number;
+  prolongedStopMinutes: number;
+  deviationMeters: number;
+  approachMeters: number;
+  locationLossMinutes: number;
+  maxGpsAccuracyMeters: number;
+  stationaryRadiusMeters: number;
+  movementSpeedMetersPerSecond: number;
+  sustainedDeviationSeconds: number;
+  maxGpsGapSeconds: number;
+}
+export type TariffRuleKey = Exclude<keyof TariffRules, 'modes'>;
+export interface TariffPublication {
+  id: string;
+  publishedBy: string;
+  effectiveFrom: string;
+  reason: string;
+  reviewReference: string | null;
+  approvalReference: string | null;
+  createdAt: string;
+}
 export interface Tariff {
   id: string;
+  version: number;
   name: string;
   createdAt: string;
-  rules: Record<string, number | Record<Mode, { base: number; perKm: number }>>;
+  createdBy: string;
+  reason: string;
+  status: 'Draft' | 'Scheduled' | 'Active' | 'Superseded' | string;
+  isActive: boolean;
+  rules: TariffRules;
+  publication: TariffPublication | null;
 }
 export interface Ledger {
   reversesEntryId: string | null;

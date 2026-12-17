@@ -26,6 +26,9 @@ import {
   type Mode,
   type Slot,
   type Tariff,
+  type TariffPublication,
+  type TariffRuleKey,
+  type TariffRules,
   type InternalUser,
   type User,
   type Zone,
@@ -494,44 +497,220 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
     </>
   );
 }
-const ruleLabels: Record<string, string> = {
-  includedKm: 'Km de entrega incluidos',
-  pickupIncludedKm: 'Km de recolección incluidos',
-  pickupPerKm: 'Recolección adicional / km',
-  freeWaitMinutes: 'Minutos de espera gratuitos',
-  waitPerMinute: 'Espera adicional / minuto',
-  mediumFee: 'Paquete mediano',
-  largeFee: 'Paquete grande',
-  returnPerKm: 'Retorno imputable / km',
-  returnThresholdKm: 'Umbral de entrega para retorno (km)',
-  holidayFee: 'Recargo festivo',
-  nightFee: 'Recargo nocturno (excepto Emergencia)',
-  taxRate: 'Tasa impositiva decimal (0–1)',
-  dayEtaMarginMinutes: 'Margen ETA diurno (min)',
-  nightEtaMarginMinutes: 'Margen ETA nocturno (min)',
-  maxDeclaredValue: 'Valor máximo por envío',
-  maxAccumulatedValue: 'Valor máximo acumulado',
-  maxWeightKg: 'Peso máximo (kg)',
-  maxLengthCm: 'Largo máximo (cm)',
-  maxWidthCm: 'Ancho máximo (cm)',
-  maxHeightCm: 'Alto máximo (cm)',
-  quoteValidityMinutes: 'Validez de cotización (min)',
-  stopMinutes: 'Detención (min)',
-  prolongedStopMinutes: 'Detención prolongada (min)',
-  deviationMeters: 'Desvío sostenido (m)',
-  approachMeters: 'Aproximación (m)',
-  locationLossMinutes: 'Pérdida de ubicación (min)',
-  maxGpsAccuracyMeters: 'Precisión GPS máxima (m)',
-  stationaryRadiusMeters: 'Radio de inmovilidad (m)',
-  movementSpeedMetersPerSecond: 'Velocidad de movimiento (m/s)',
-  sustainedDeviationSeconds: 'Duración mínima del desvío (s)',
-  maxGpsGapSeconds: 'Intervalo máximo entre muestras continuas (s)',
+type RuleKind =
+  | 'usd'
+  | 'usdPerKm'
+  | 'usdPerMinute'
+  | 'km'
+  | 'minutes'
+  | 'meters'
+  | 'seconds'
+  | 'mps'
+  | 'kg'
+  | 'cm'
+  | 'tax';
+interface RuleMeta {
+  key: TariffRuleKey;
+  label: string;
+  kind: RuleKind;
+  inputUnit: string;
+  step: string;
+  min?: number;
+  max?: number;
+  hint?: string;
+}
+interface RuleSection {
+  title: string;
+  description: string;
+  rules: RuleMeta[];
+}
+const commercialRules: RuleMeta[] = [
+  { key: 'includedKm', label: 'Km incluidos en la tarifa base de entrega', kind: 'km', inputUnit: 'km', step: '0.01', min: 0 },
+  { key: 'pickupIncludedKm', label: 'Km incluidos hasta la recolección', kind: 'km', inputUnit: 'km', step: '0.01', min: 0 },
+  { key: 'pickupPerKm', label: 'Km adicionales hasta la recolección', kind: 'usdPerKm', inputUnit: 'USD/km', step: '0.01', min: 0 },
+  { key: 'freeWaitMinutes', label: 'Espera sin recargo', kind: 'minutes', inputUnit: 'min', step: '1', min: 0 },
+  { key: 'waitPerMinute', label: 'Espera adicional', kind: 'usdPerMinute', inputUnit: 'USD/min', step: '0.01', min: 0 },
+  { key: 'mediumFee', label: 'Recargo por paquete mediano', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0 },
+  { key: 'largeFee', label: 'Recargo por paquete grande', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0 },
+  { key: 'returnPerKm', label: 'Retorno interdepartamental imputable', kind: 'usdPerKm', inputUnit: 'USD/km', step: '0.01', min: 0 },
+  { key: 'returnThresholdKm', label: 'Umbral de entrega que habilita retorno', kind: 'km', inputUnit: 'km', step: '0.01', min: 0 },
+  { key: 'holidayFee', label: 'Recargo por día festivo declarado por el operador', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0 },
+  { key: 'nightFee', label: 'Recargo nocturno 21:00–06:00 (no aplica a Emergencia)', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0 },
+  {
+    key: 'taxRate',
+    label: 'Tasa de impuesto configurada sobre el subtotal',
+    kind: 'tax',
+    inputUnit: 'decimal 0–1',
+    step: '0.01',
+    min: 0,
+    max: 1,
+    hint: 'La tasa 0 no significa exención ni cumplimiento fiscal; requiere validación contable y tributaria.',
+  },
+];
+const cargoLimitRules: RuleMeta[] = [
+  { key: 'maxDeclaredValue', label: 'Valor declarado máximo por envío', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0.01 },
+  { key: 'maxAccumulatedValue', label: 'Valor declarado máximo acumulado por repartidor', kind: 'usd', inputUnit: 'USD', step: '0.01', min: 0.01 },
+  { key: 'maxWeightKg', label: 'Peso máximo por envío', kind: 'kg', inputUnit: 'kg', step: '0.01', min: 0.01 },
+  { key: 'maxLengthCm', label: 'Largo máximo por envío', kind: 'cm', inputUnit: 'cm', step: '0.01', min: 0.01 },
+  { key: 'maxWidthCm', label: 'Ancho máximo por envío', kind: 'cm', inputUnit: 'cm', step: '0.01', min: 0.01 },
+  { key: 'maxHeightCm', label: 'Alto máximo por envío', kind: 'cm', inputUnit: 'cm', step: '0.01', min: 0.01 },
+];
+const operationalRules: RuleMeta[] = [
+  { key: 'quoteValidityMinutes', label: 'Validez de la cotización', kind: 'minutes', inputUnit: 'min (1–1440)', step: '1', min: 1, max: 1440 },
+  { key: 'dayEtaMarginMinutes', label: 'Margen ETA diurno', kind: 'minutes', inputUnit: 'min', step: '1', min: 0 },
+  { key: 'nightEtaMarginMinutes', label: 'Margen ETA nocturno', kind: 'minutes', inputUnit: 'min', step: '1', min: 0 },
+  { key: 'stopMinutes', label: 'Detención', kind: 'minutes', inputUnit: 'min', step: '1', min: 1 },
+  { key: 'prolongedStopMinutes', label: 'Detención prolongada', kind: 'minutes', inputUnit: 'min', step: '1', min: 1 },
+  { key: 'deviationMeters', label: 'Desvío sostenido permitido', kind: 'meters', inputUnit: 'm', step: '1', min: 1 },
+  { key: 'approachMeters', label: 'Radio de aproximación', kind: 'meters', inputUnit: 'm', step: '1', min: 1 },
+  { key: 'locationLossMinutes', label: 'Pérdida de ubicación', kind: 'minutes', inputUnit: 'min', step: '1', min: 1 },
+  { key: 'maxGpsAccuracyMeters', label: 'Precisión GPS máxima aceptada', kind: 'meters', inputUnit: 'm (1–200)', step: '1', min: 1, max: 200 },
+  { key: 'stationaryRadiusMeters', label: 'Radio de inmovilidad', kind: 'meters', inputUnit: 'm (1–200)', step: '1', min: 1, max: 200 },
+  { key: 'movementSpeedMetersPerSecond', label: 'Velocidad mínima de movimiento', kind: 'mps', inputUnit: 'm/s', step: '0.01', min: 0.01, max: 10 },
+  { key: 'sustainedDeviationSeconds', label: 'Duración mínima del desvío sostenido', kind: 'seconds', inputUnit: 's (10–600)', step: '1', min: 10, max: 600 },
+  { key: 'maxGpsGapSeconds', label: 'Intervalo máximo entre muestras GPS continuas', kind: 'seconds', inputUnit: 's (5–120)', step: '1', min: 5, max: 120 },
+];
+const ruleSections: RuleSection[] = [
+  {
+    title: 'Precios y recargos comerciales',
+    description: 'Montos en USD y unidades explícitas. Son valores configurables de la versión, no constantes del sistema.',
+    rules: commercialRules,
+  },
+  {
+    title: 'Límites de mercancía',
+    description: 'Condiciones provisionales para aceptar un envío; no son tarifas ni recargos.',
+    rules: cargoLimitRules,
+  },
+  {
+    title: 'Parámetros operativos y GPS',
+    description: 'Umbrales de ventanas, detecciones y evidencias; no son precios.',
+    rules: operationalRules,
+  },
+];
+const allRules = ruleSections.flatMap((section) => section.rules);
+const tariffStatusLabels: Record<string, string> = {
+  Draft: 'Borrador · no publicada',
+  Scheduled: 'Programada · vigencia futura',
+  Active: 'Vigente',
+  Superseded: 'Histórica · sustituida',
 };
+const numberFormat = new Intl.NumberFormat('es-SV', { maximumFractionDigits: 4 });
+const tariffStatusClass = (status: string) => `badge tariff-${status.toLowerCase()}`;
+function formatRuleValue(rule: RuleMeta, value: number) {
+  switch (rule.kind) {
+    case 'usd':
+      return money(value);
+    case 'usdPerKm':
+      return `${money(value)}/km`;
+    case 'usdPerMinute':
+      return `${money(value)}/min`;
+    case 'km':
+      return `${numberFormat.format(value)} km`;
+    case 'minutes':
+      return `${numberFormat.format(value)} min`;
+    case 'meters':
+      return `${numberFormat.format(value)} m`;
+    case 'seconds':
+      return `${numberFormat.format(value)} s`;
+    case 'mps':
+      return `${numberFormat.format(value)} m/s`;
+    case 'kg':
+      return `${numberFormat.format(value)} kg`;
+    case 'cm':
+      return `${numberFormat.format(value)} cm`;
+    case 'tax':
+      return `${numberFormat.format(value)} (${numberFormat.format(value * 100)} % configurado)`;
+  }
+}
+function RuleGrid({ rules, values }: { rules: RuleMeta[]; values: TariffRules }) {
+  return (
+    <div className="definition-grid">
+      {rules.map((rule) => (
+        <div key={rule.key}>
+          <span>{rule.label}</span>
+          <strong>{formatRuleValue(rule, values[rule.key])}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+function PricingGuide({ rules }: { rules: TariffRules }) {
+  const taxPercent = numberFormat.format(rules.taxRate * 100);
+  return (
+    <section className="panel">
+      <h2>Cómo se calcula el precio</h2>
+      <div className="pricing-guide">
+        <p>
+          <strong>Tarifa base.</strong> Depende de la modalidad (ver tabla superior) e incluye{' '}
+          {formatRuleValue(commercialRules[0], rules.includedKm)} de entrega,{' '}
+          {formatRuleValue(commercialRules[1], rules.pickupIncludedKm)} hasta la recolección y{' '}
+          {formatRuleValue(commercialRules[3], rules.freeWaitMinutes)} de espera sin recargo. No incluye recargos
+          adicionales ni impuesto.
+        </p>
+        <p>
+          <strong>Km adicionales.</strong> Los km de entrega que excedan los incluidos se cobran a la tarifa por
+          km de la modalidad. Los km hasta la recolección que excedan los incluidos se cobran a{' '}
+          {formatRuleValue(commercialRules[2], rules.pickupPerKm)}.
+        </p>
+        <p>
+          <strong>Espera.</strong> Cada minuto adicional sobre los {rules.freeWaitMinutes} min incluidos se cobra a{' '}
+          {formatRuleValue(commercialRules[4], rules.waitPerMinute)}.
+        </p>
+        <p>
+          <strong>Tamaño.</strong> El paquete pequeño no tiene recargo; el mediano suma{' '}
+          {formatRuleValue(commercialRules[5], rules.mediumFee)} y el grande{' '}
+          {formatRuleValue(commercialRules[6], rules.largeFee)} por envío.
+        </p>
+        <p>
+          <strong>Retorno.</strong> Solo aplica cuando el servicio se marca interdepartamental y la entrega supera{' '}
+          {formatRuleValue(commercialRules[8], rules.returnThresholdKm)}. Se cobra{' '}
+          {formatRuleValue(commercialRules[7], rules.returnPerKm)} sobre los km de retorno imputables, limitados
+          por el excedente sobre ese umbral.
+        </p>
+        <p>
+          <strong>Festivo y nocturno.</strong> El recargo festivo de{' '}
+          {formatRuleValue(commercialRules[9], rules.holidayFee)} se aplica cuando el operador declara día
+          festivo. El recargo nocturno de {formatRuleValue(commercialRules[10], rules.nightFee)} se aplica si el
+          inicio está entre 21:00 y 06:00 hora de El Salvador; Emergencia 24/7 no acumula recargo nocturno.
+        </p>
+        <p>
+          <strong>Impuesto.</strong> Se aplica la tasa configurada de {numberFormat.format(rules.taxRate)} (
+          {taxPercent} %) sobre el subtotal, redondeado a dos decimales. Una tasa 0 % no significa exención ni
+          cumplimiento fiscal; requiere revisión contable y tributaria.
+        </p>
+        <p>
+          <strong>Validez y fijación.</strong> La cotización es válida por {rules.quoteValidityMinutes} min desde
+          su emisión. El precio queda fijado en la cotización guardada y no se recalcula si después cambia el
+          tarifario; una vez aceptado no se agregan cobros posteriores.
+        </p>
+      </div>
+    </section>
+  );
+}
+function PublicationFacts({ publication }: { publication: TariffPublication }) {
+  return (
+    <dl className="trace-list">
+      <dt>Publicada por</dt>
+      <dd>
+        {publication.publishedBy} · registrada el {date(publication.createdAt)}
+      </dd>
+      <dt>Vigencia desde · hora de El Salvador</dt>
+      <dd>{date(publication.effectiveFrom)}</dd>
+      <dt>Motivo de publicación</dt>
+      <dd>{publication.reason}</dd>
+      <dt>Referencia de revisión</dt>
+      <dd>{publication.reviewReference ?? 'No proporcionada'}</dd>
+      <dt>Referencia de aprobación</dt>
+      <dd>{publication.approvalReference ?? 'No proporcionada'}</dd>
+    </dl>
+  );
+}
 export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
   const { data, error, loading } = useData<Tariff[]>('/tariffs', revision);
   const [open, setOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [selected, setSelected] = useState('');
-  const current = data?.find((t) => t.id === selected) ?? data?.[0];
+  const current = data?.find((t) => t.id === selected) ?? data?.find((t) => t.isActive) ?? data?.[0];
   return (
     <>
       <div className="section-toolbar">
@@ -540,18 +719,29 @@ export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
           value={current?.id ?? ''}
           onChange={(e) => setSelected(e.target.value)}
         >
-          {data?.map((t, i) => (
+          {data?.map((t) => (
             <option value={t.id} key={t.id}>
-              {t.name}
-              {i === 0 ? ' · Vigente' : ''}
+              {t.name} · {tariffStatusLabels[t.status] ?? t.status}
             </option>
           ))}
         </select>
         {isAdmin && current && (
-          <button className="primary" onClick={() => setOpen(true)}>
-            + Nueva versión
-          </button>
+          <div className="toolbar-actions">
+            {current.status === 'Draft' && (
+              <button className="primary" onClick={() => setPublishOpen(true)}>
+                Publicar versión
+              </button>
+            )}
+            <button className={current.status === 'Draft' ? '' : 'primary'} onClick={() => setOpen(true)}>
+              + Nueva versión
+            </button>
+          </div>
         )}
+      </div>
+      <div className="alert warning" role="note">
+        <strong>Borrador operativo.</strong> Tarifas, recargos, impuestos y límites son configurables y están
+        pendientes de validación comercial, contable y jurídica. Publicar una versión en el sistema no sustituye
+        aprobación humana ni validación profesional. La tasa de impuesto configurada en 0 no significa exención.
       </div>
       <ErrorBox message={error} />
       {loading && !data && <Loading />}
@@ -560,129 +750,285 @@ export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
           <section className="panel">
             <div className="panel-heading">
               <h2>{current.name}</h2>
-              <span className="muted">{date(current.createdAt)}</span>
+              <span className={tariffStatusClass(current.status)}>
+                {tariffStatusLabels[current.status] ?? current.status}
+              </span>
             </div>
-            <Table headers={['Modalidad', 'Tarifa base', 'Km adicional']}>
-              {Object.entries(current.rules.modes as Record<Mode, { base: number; perKm: number }>).map(
-                ([m, p]) => (
-                  <tr key={m}>
-                    <td>{modes[m as Mode]}</td>
-                    <td>{money(p.base)}</td>
-                    <td>{money(p.perKm)}</td>
+            <dl className="trace-list">
+              <dt>Versión</dt>
+              <dd>{current.version}</dd>
+              <dt>Creada por</dt>
+              <dd>
+                {current.createdBy || 'No registrado'} · {date(current.createdAt)}
+              </dd>
+              <dt>Motivo de creación</dt>
+              <dd>{current.reason || 'No registrado'}</dd>
+            </dl>
+            {current.publication ? (
+              <>
+                <PublicationFacts publication={current.publication} />
+                <p className="fine">
+                  {current.status === 'Active'
+                    ? 'Vigente para nuevas cotizaciones. Una publicación programada con vigencia posterior la sustituirá cuando llegue esa fecha.'
+                    : current.status === 'Scheduled'
+                      ? 'Aún no se usa para nuevas cotizaciones; entrará en vigencia en la fecha indicada.'
+                      : 'Se conserva para trazabilidad y para las cotizaciones y pedidos históricos que la referencian.'}
+                </p>
+                <p className="fine">
+                  Las referencias de revisión y aprobación se registran tal como fueron proporcionadas; no
+                  equivalen a validación jurídica, contable o tributaria.
+                </p>
+              </>
+            ) : (
+              <p className="fine">
+                Sin publicar: este borrador no se usa para nuevas cotizaciones hasta que se publique
+                explícitamente con su vigencia.
+              </p>
+            )}
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Tarifas comerciales por modalidad</h2>
+              <span className="muted">Montos en USD</span>
+            </div>
+            <Table headers={['Modalidad', 'Tarifa base (USD)', 'Km adicional (USD/km)']}>
+              {(Object.keys(modes) as Mode[]).map((mode) => {
+                const price = current.rules.modes[mode];
+                return (
+                  <tr key={mode}>
+                    <td>{modes[mode]}</td>
+                    <td>{money(price.base)}</td>
+                    <td>{money(price.perKm)}</td>
                   </tr>
-                ),
-              )}
+                );
+              })}
             </Table>
           </section>
           <section className="panel">
-            <h2>Parámetros operativos</h2>
-            <div className="definition-grid">
-              {Object.entries(current.rules)
-                .filter(([k]) => k !== 'modes')
-                .map(([k, v]) => (
-                  <div key={k}>
-                    <span>{ruleLabels[k] ?? k}</span>
-                    <strong>{String(v)}</strong>
-                  </div>
-                ))}
+            <div className="panel-heading">
+              <h2>Recargos, distancias y condiciones comerciales</h2>
+              <span className="muted">Valores configurables · USD</span>
             </div>
+            <RuleGrid rules={commercialRules} values={current.rules} />
             <p className="fine">
-              USD. Los límites de mercancía son provisionales. Los detectores GPS usan la versión de
-              parámetros conservada en el pedido aceptado.
+              La tasa de impuesto configurada en 0 no significa exención ni cumplimiento fiscal. Los precios y
+              recargos requieren validación comercial y contable antes de publicarse como aprobados.
             </p>
+          </section>
+          <PricingGuide rules={current.rules} />
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Límites de mercancía</h2>
+              <span className="muted">Condiciones provisionales</span>
+            </div>
+            <RuleGrid rules={cargoLimitRules} values={current.rules} />
+            <p className="fine">
+              Estos límites controlan qué mercancía puede aceptarse; no son tarifas ni recargos. Son
+              provisionales y no sustituyen la definición legal de mercancías excluidas.
+            </p>
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Parámetros operativos y GPS</h2>
+              <span className="muted">No son precios</span>
+            </div>
+            <RuleGrid rules={operationalRules} values={current.rules} />
+            <p className="fine">
+              Los detectores GPS y ventanas usan la versión de parámetros conservada en el pedido aceptado.
+              Estos valores no modifican cotizaciones ni pedidos existentes.
+            </p>
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Historial de versiones</h2>
+              <span className="muted">{data?.length ?? 0} versiones</span>
+            </div>
+            <Table headers={['Versión', 'Estado', 'Creada por', 'Publicación', 'Acciones']}>
+              {data?.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <strong>{t.name}</strong>
+                    <small>Motivo: {t.reason || 'No registrado'}</small>
+                  </td>
+                  <td>
+                    <span className={tariffStatusClass(t.status)}>
+                      {tariffStatusLabels[t.status] ?? t.status}
+                    </span>
+                  </td>
+                  <td>
+                    {t.createdBy || 'No registrado'}
+                    <small>{date(t.createdAt)}</small>
+                  </td>
+                  <td>
+                    {t.publication ? (
+                      <>
+                        {t.publication.publishedBy}
+                        <small>
+                          Vigencia desde {date(t.publication.effectiveFrom)} · Motivo: {t.publication.reason}
+                          {t.publication.reviewReference
+                            ? ` · Revisión: ${t.publication.reviewReference}`
+                            : ''}
+                          {t.publication.approvalReference
+                            ? ` · Aprobación: ${t.publication.approvalReference}`
+                            : ''}
+                        </small>
+                      </>
+                    ) : (
+                      <span className="muted">Sin publicar</span>
+                    )}
+                  </td>
+                  <td>
+                    <button
+                      className="text-button"
+                      disabled={t.id === current.id}
+                      onClick={() => setSelected(t.id)}
+                    >
+                      {t.id === current.id ? 'Seleccionada' : 'Ver'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </section>
         </>
       )}
       {open && current && (
-        <Modal title="Publicar una nueva versión de tarifas" onClose={() => setOpen(false)}>
+        <Modal title="Crear nueva versión en borrador" onClose={() => setOpen(false)}>
           <Form
-            label="Crear versión"
+            label="Guardar borrador"
             onDone={() => {
               setOpen(false);
-              setSelected('');
               refresh();
             }}
-            onSubmit={(f, key) => {
-              const rules = Object.fromEntries(
-                Object.keys(current.rules)
-                  .filter((k) => k !== 'modes')
-                  .map((k) => [k, num(f, k)]),
-              );
-              return api(
+            onSubmit={async (f, key) => {
+              const rules = {
+                ...Object.fromEntries(allRules.map((rule) => [rule.key, num(f, rule.key)])),
+                modes: Object.fromEntries(
+                  (Object.keys(modes) as Mode[]).map((m) => [
+                    m,
+                    { base: num(f, `${m}.base`), perKm: num(f, `${m}.perKm`) },
+                  ]),
+                ),
+              } as TariffRules;
+              const created = await api<Tariff>(
                 '/tariffs',
-                {
-                  name: val(f, 'name'),
-                  rules: {
-                    ...rules,
-                    modes: Object.fromEntries(
-                      Object.keys(modes).map((m) => [
-                        m,
-                        { base: num(f, `${m}.base`), perKm: num(f, `${m}.perKm`) },
-                      ]),
-                    ),
-                  },
-                },
+                { name: val(f, 'name'), reason: val(f, 'reason'), rules },
                 'POST',
                 key,
               );
+              setSelected(created.id);
+              return created;
             }}
           >
             <Field label="Nombre de la versión">
               <input name="name" required maxLength={120} />
             </Field>
+            <Field label="Motivo de la nueva versión">
+              <textarea name="reason" required maxLength={1000} />
+            </Field>
             <p className="fine">
-              Se usará para nuevas cotizaciones. Los precios y condiciones anteriores se conservan.
+              Se guarda como borrador inactivo. No se usa para nuevas cotizaciones hasta publicarla
+              explícitamente con su vigencia. Los precios y condiciones anteriores se conservan.
             </p>
-            {Object.entries(modes).map(([m, label]) => (
-              <div key={m}>
-                <h3>{label}</h3>
+            {ruleSections.map((section) => (
+              <div key={section.title}>
+                <h3>{section.title}</h3>
+                <p className="fine">{section.description}</p>
+                {section === ruleSections[0] && (
+                  <div className="form-grid">
+                    {(Object.keys(modes) as Mode[]).map((m) => (
+                      <div key={m}>
+                        <h4>{modes[m]}</h4>
+                        <Field label="Tarifa base (USD)">
+                          <input
+                            name={`${m}.base`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            defaultValue={current.rules.modes[m].base}
+                            required
+                          />
+                        </Field>
+                        <Field label="Km adicional (USD/km)">
+                          <input
+                            name={`${m}.perKm`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            defaultValue={current.rules.modes[m].perKm}
+                            required
+                          />
+                        </Field>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="form-grid">
-                  <Field label="Base USD">
-                    <input
-                      name={`${m}.base`}
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      defaultValue={(current.rules.modes as Record<Mode, { base: number }>)[m as Mode].base}
-                      required
-                    />
-                  </Field>
-                  <Field label="Km adicional USD">
-                    <input
-                      name={`${m}.perKm`}
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      defaultValue={(current.rules.modes as Record<Mode, { perKm: number }>)[m as Mode].perKm}
-                      required
-                    />
-                  </Field>
+                  {section.rules.map((rule) => (
+                    <Field
+                      label={`${rule.label} (${rule.inputUnit})`}
+                      key={rule.key}
+                      hint={rule.hint}
+                    >
+                      <input
+                        name={rule.key}
+                        type="number"
+                        min={rule.min ?? 0}
+                        max={rule.max}
+                        step={rule.step}
+                        defaultValue={current.rules[rule.key]}
+                        required
+                      />
+                    </Field>
+                  ))}
                 </div>
               </div>
             ))}
-            <h3>Distancias, recargos y límites</h3>
-            <div className="form-grid">
-              {Object.entries(current.rules)
-                .filter(([k]) => k !== 'modes')
-                .map(([k, v]) => (
-                  <Field label={ruleLabels[k] ?? k} key={k}>
-                    <input
-                      name={k}
-                      type="number"
-                      min="0"
-                      step={
-                        k === 'movementSpeedMetersPerSecond'
-                          ? '0.01'
-                          : k.includes('Minutes') || k.includes('Meters') || k.includes('Seconds')
-                            ? '1'
-                            : '0.01'
-                      }
-                      defaultValue={Number(v)}
-                      required
-                    />
-                  </Field>
-                ))}
-            </div>
+          </Form>
+        </Modal>
+      )}
+      {publishOpen && current && (
+        <Modal title="Publicar versión de tarifas" onClose={() => setPublishOpen(false)}>
+          <Form
+            label="Publicar versión"
+            onDone={() => {
+              setPublishOpen(false);
+              refresh();
+            }}
+            onSubmit={(f, key) =>
+              api(
+                `/tariffs/${current.id}/publish`,
+                {
+                  effectiveFrom: utc(val(f, 'effectiveFrom')),
+                  reason: val(f, 'reason'),
+                  reviewReference: val(f, 'reviewReference') || null,
+                  approvalReference: val(f, 'approvalReference') || null,
+                },
+                'POST',
+                key,
+              )
+            }
+          >
+            <p className="fine">
+              Publicar no modifica versiones anteriores ni cotizaciones guardadas. Si la vigencia es futura, la
+              versión queda programada y no se usará hasta esa fecha.
+            </p>
+            <Field label="Vigencia desde · El Salvador">
+              <input name="effectiveFrom" type="datetime-local" required defaultValue={localInput()} />
+            </Field>
+            <Field label="Motivo de publicación">
+              <textarea name="reason" required maxLength={1000} />
+            </Field>
+            <Field label="Referencia de revisión (opcional)">
+              <input name="reviewReference" maxLength={2000} />
+            </Field>
+            <Field label="Referencia de aprobación (opcional)">
+              <input name="approvalReference" maxLength={2000} />
+            </Field>
+            <p className="fine">
+              Las referencias se registran tal como se proporcionen; no equivalen a validación jurídica,
+              contable o tributaria.
+            </p>
           </Form>
         </Modal>
       )}

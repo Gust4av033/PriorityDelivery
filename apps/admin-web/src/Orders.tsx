@@ -3,6 +3,7 @@ import { Custody } from './Custody';
 import { Incidents, OrderMeasurements } from './Incidents';
 import { OrderLegal } from './Legal';
 import { OrderTracking } from './Tracking';
+import { PriceBreakdown } from './PriceBreakdown';
 import { api, date, localInput, money, utc } from './api';
 import {
   Badge,
@@ -462,6 +463,7 @@ function OrderDetail({
     );
   const o = d.order;
   const quote = d.quotes.find((q) => q.id === (o.acceptedQuoteId ?? o.currentQuoteId));
+  const activeTariffs = tariffs.data?.filter((t) => t.isActive) ?? [];
   const terminal = ['Delivered', 'Returned', 'Cancelled'].includes(o.status);
   const incidentFrom = [...d.history].reverse().find((h) => h.to === 'Incident')?.from;
   const incidentCustody =
@@ -535,30 +537,29 @@ function OrderDetail({
           {quote && (
             <>
               <dl>
-                {quote.price.lines
-                  .filter((l) => l.amount !== 0)
-                  .map((l) => (
-                    <div className="price-line" key={l.code}>
-                      <dt>
-                        {{
-                          base: 'Base',
-                          delivery: 'Entrega adicional',
-                          pickup: 'Recolección adicional',
-                          wait: 'Espera',
-                          package: 'Tamaño',
-                          return: 'Retorno',
-                          holiday: 'Festivo',
-                          night: 'Nocturno',
-                        }[l.code] ?? l.code}
-                      </dt>
-                      <dd>{money(l.amount)}</dd>
-                    </div>
-                  ))}
-                <dt>Impuesto</dt>
-                <dd>{money(quote.price.tax)}</dd>
-                <dt>Validez de cotización</dt>
+                <dt>Versión de tarifa</dt>
+                <dd>{quote.tariffName ?? quote.tariffVersionId}</dd>
+                <dt>Precio fijado al cotizar</dt>
+                <dd>{date(quote.createdAt)}</dd>
+                <dt>Validez de la cotización</dt>
                 <dd>{date(quote.expiresAt)}</dd>
+                {o.acceptedQuoteId && (
+                  <>
+                    <dt>Precio aceptado y fijado</dt>
+                    <dd>{date(o.confirmedAt)}</dd>
+                  </>
+                )}
               </dl>
+              <PriceBreakdown price={quote.price} />
+              <p className="fine">
+                {o.acceptedQuoteId
+                  ? 'El precio aceptado conserva el desglose y las condiciones fijados al confirmar; no se agregan cobros posteriores.'
+                  : 'El desglose corresponde a la cotización guardada y no se recalcula al cambiar el tarifario.'}
+              </p>
+              <p className="fine">
+                Distancias, tiempos y minutos de navegación fueron ingresados y verificados por el operador; no
+                hay proveedor de navegación conectado.
+              </p>
             </>
           )}
           <div className="divider" />
@@ -594,75 +595,89 @@ function OrderDetail({
                 conectada.
               </p>
               <ErrorBox message={tariffs.error} />
-              <Form
-                key={`quote-${o.version}`}
-                label="Calcular y guardar cotización"
-                onDone={refresh}
-                onSubmit={(f, key) =>
-                  api(
-                    `/orders/${id}/quotes`,
-                    {
-                      version: o.version,
-                      tariffVersionId: val(f, 'tariffVersionId'),
-                      inputs: {
-                        deliveryKm: num(f, 'deliveryKm'),
-                        pickupKm: num(f, 'pickupKm'),
-                        waitMinutes: num(f, 'waitMinutes'),
-                        returnKm: num(f, 'returnKm'),
-                        interdepartmental: check(f, 'interdepartmental'),
-                        holiday: check(f, 'holiday'),
-                        serviceAt: utc(val(f, 'serviceAt')),
-                        navigationMinutes: num(f, 'navigationMinutes'),
+              <p className="fine">
+                Solo se muestran tarifas publicadas y vigentes. Las cotizaciones guardadas conservan la versión
+                y los montos con los que fueron emitidas.
+              </p>
+              {tariffs.loading && !tariffs.data ? (
+                <Loading />
+              ) : activeTariffs.length ? (
+                <Form
+                  key={`quote-${o.version}`}
+                  label="Calcular y guardar cotización"
+                  onDone={refresh}
+                  onSubmit={(f, key) =>
+                    api(
+                      `/orders/${id}/quotes`,
+                      {
+                        version: o.version,
+                        tariffVersionId: val(f, 'tariffVersionId'),
+                        inputs: {
+                          deliveryKm: num(f, 'deliveryKm'),
+                          pickupKm: num(f, 'pickupKm'),
+                          waitMinutes: num(f, 'waitMinutes'),
+                          returnKm: num(f, 'returnKm'),
+                          interdepartmental: check(f, 'interdepartmental'),
+                          holiday: check(f, 'holiday'),
+                          serviceAt: utc(val(f, 'serviceAt')),
+                          navigationMinutes: num(f, 'navigationMinutes'),
+                        },
                       },
-                    },
-                    'POST',
-                    key,
-                  )
-                }
-              >
-                <Field label="Tarifa vigente">
-                  <select name="tariffVersionId" required>
-                    {tariffs.data?.slice(0, 1).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
+                      'POST',
+                      key,
+                    )
+                  }
+                >
+                  <Field label="Tarifa publicada y vigente">
+                    <select name="tariffVersionId" required>
+                      {activeTariffs.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {t.publication ? ` · vigente desde ${date(t.publication.effectiveFrom)}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div className="form-grid">
+                    {[
+                      ['deliveryKm', 'Km de entrega'],
+                      ['pickupKm', 'Km hasta recolección'],
+                      ['waitMinutes', 'Espera prevista (min)'],
+                      ['returnKm', 'Km de retorno imputable'],
+                      ['navigationMinutes', 'Navegación hasta entrega (min)'],
+                    ].map(([name, label]) => (
+                      <Field key={name} label={label}>
+                        <input
+                          name={name}
+                          type="number"
+                          min={name === 'navigationMinutes' ? 1 : 0}
+                          step={name.includes('Minutes') ? 1 : 0.01}
+                          required
+                          defaultValue={
+                            quote?.inputs[name as 'deliveryKm'] ??
+                            (name === 'waitMinutes' || name === 'returnKm' ? 0 : undefined)
+                          }
+                        />
+                      </Field>
                     ))}
-                  </select>
-                </Field>
-                <div className="form-grid">
-                  {[
-                    ['deliveryKm', 'Km de entrega'],
-                    ['pickupKm', 'Km hasta recolección'],
-                    ['waitMinutes', 'Espera prevista (min)'],
-                    ['returnKm', 'Km de retorno imputable'],
-                    ['navigationMinutes', 'Navegación hasta entrega (min)'],
-                  ].map(([name, label]) => (
-                    <Field key={name} label={label}>
+                    <Field label="Inicio previsto · El Salvador">
                       <input
-                        name={name}
-                        type="number"
-                        min={name === 'navigationMinutes' ? 1 : 0}
-                        step={name.includes('Minutes') ? 1 : 0.01}
+                        name="serviceAt"
+                        type="datetime-local"
                         required
-                        defaultValue={
-                          quote?.inputs[name as 'deliveryKm'] ??
-                          (name === 'waitMinutes' || name === 'returnKm' ? 0 : undefined)
-                        }
+                        defaultValue={localInput(new Date(Date.now() + 15 * 60000).toISOString())}
                       />
                     </Field>
-                  ))}
-                  <Field label="Inicio previsto · El Salvador">
-                    <input
-                      name="serviceAt"
-                      type="datetime-local"
-                      required
-                      defaultValue={localInput(new Date(Date.now() + 15 * 60000).toISOString())}
-                    />
-                  </Field>
+                  </div>
+                  <Check name="interdepartmental" label="Viaje interdepartamental" />
+                  <Check name="holiday" label="Día festivo" />
+                </Form>
+              ) : (
+                <div className="alert error" role="alert">
+                  No hay una tarifa publicada y vigente. Un administrador debe publicar una versión antes de
+                  cotizar.
                 </div>
-                <Check name="interdepartmental" label="Viaje interdepartamental" />
-                <Check name="holiday" label="Día festivo" />
-              </Form>
+              )}
             </section>
           )}
           <section className="panel">
@@ -889,10 +904,18 @@ function OrderDetail({
           d.quotes.map((q) => (
             <details key={q.id}>
               <summary>
-                {money(q.total)} · válida hasta {date(q.expiresAt)}
+                {money(q.total)} · {q.tariffName ?? q.tariffVersionId} · cotizada {date(q.createdAt)} · válida
+                hasta {date(q.expiresAt)}
                 {q.id === o.acceptedQuoteId ? ' · Aceptada' : ''}
               </summary>
-              <pre>{JSON.stringify(q.conditions, null, 2)}</pre>
+              <div className="quote-history">
+                <PriceBreakdown price={q.price} />
+                <p className="fine">
+                  Precio fijado al emitir la cotización el {date(q.createdAt)}. Distancias y tiempos fueron
+                  ingresados y verificados por el operador; no hay proveedor de navegación conectado.
+                </p>
+                <pre>{JSON.stringify(q.conditions, null, 2)}</pre>
+              </div>
             </details>
           ))
         ) : (

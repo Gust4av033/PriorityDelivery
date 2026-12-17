@@ -1,4 +1,4 @@
-# Estado de implementación · 2026-12-13
+# Estado de implementación · 2026-12-16
 
 Rama: `feature/foundation-admin`. La fase 1 tiene una entrega interna extensa y verificable; **no está lista para lanzamiento comercial**.
 
@@ -11,7 +11,7 @@ Rama: `feature/foundation-admin`. La fase 1 tiene una entrega interna extensa y 
 | Clientes | Búsqueda/paginación, cuentas empresariales básicas, contactos/direcciones con coordenadas e inactivación sin borrar; historial navegable desde el perfil |
 | Repartidores | Perfil, capacidad, restricciones, vehículo, búsqueda/paginación e historial de pedidos navegable |
 | Disponibilidad | Horarios puntuales/recurrentes, edición y cancelación con motivo e historial; reservas, extensión/reasignación y revalidación de capacidad/ruta/vehículo/custodia |
-| Tarifas/cobertura | Cuatro modalidades, precios `decimal`, versionado, snapshots, reglas y zonas PostGIS; confirmaciones extraordinarias manuales |
+| Tarifas/cobertura | Cuatro modalidades, precios `decimal`, borradores con autor/motivo, publicación explícita con vigencia y referencias, snapshots históricos, desglose por concepto/cantidad/tarifa/cálculo, separación de precios/recargos, límites de mercancía y parámetros GPS, reglas y zonas PostGIS; confirmaciones extraordinarias manuales |
 | Pedidos/custodia | Ciclo, cotización, concurrencia, historial, ETA/ventanas, evidencias privadas, hash SHA-256 y constancias obligatorias por etapa |
 | Flota/incidencias | Capacidad física, mantenimiento, combustible/gastos, expedientes, evidencias, resoluciones, compensaciones y rentabilidad auditable |
 | Legal/rutas/GPS | Expedientes y carta imprimible en borrador, aceptación técnica limitada, rutas manuales verificadas, recepción autenticada de telemetría y avisos durables |
@@ -24,8 +24,8 @@ Android y el portal público del cliente tienen directorios/contratos preparados
 ## Verificación ejecutada
 
 - `dotnet build PriorityDelivery.slnx`: Debug correcto, cero advertencias y errores.
-- `dotnet test PriorityDelivery.slnx`: **65 pruebas aprobadas**, cero fallidas y omitidas; incluye PostgreSQL/PostGIS real en `priority_delivery_test`.
-- `pnpm --dir apps/admin-web check`: TypeScript y Vite correctos; **4 pruebas Vitest aprobadas**. Vite avisa de dos anotaciones PURE en SignalR, sin afectar el build.
+- `dotnet test PriorityDelivery.slnx`: **72 pruebas aprobadas**, cero fallidas y omitidas; incluye PostgreSQL/PostGIS real en `priority_delivery_test`.
+- `pnpm --dir apps/admin-web check`: TypeScript y Vite correctos; **8 pruebas Vitest aprobadas**. Vite avisa de dos anotaciones PURE en SignalR, sin afectar el build.
 - Playwright: **6 flujos aprobados** en Chromium contra API y PostgreSQL de desarrollo; incluye cliente/pedido/custodia, horarios, accesos, contraseña/TOTP, GPS, historial de repartidor, vehículos y finanzas.
 - .NET SDK portable 10.0.404, PostgreSQL portable 17.12 y PostGIS 3.7.0 disponibles localmente.
 
