@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { api, date, money, localInput, utc } from './api';
 import { Empty, ErrorBox, Field, Form, Loading, Modal, Table, useData, val } from './components';
-import type { PageProps } from './Management';
 import type { Customer } from './types';
 
 interface Contact {
@@ -33,7 +32,10 @@ interface PastOrder {
   mode: string;
   recipientName: string;
 }
-interface CustomerDetails {
+export interface CustomerDetails {
+  version: number;
+  defaultPickupAddressId: string | null;
+  defaultDeliveryAddressId: string | null;
   contacts: Contact[];
   addresses: Address[];
   totalOrders: number;
@@ -68,14 +70,20 @@ export function CustomerDirectory({
   refresh,
   canOperate,
   onOrder,
-}: PageProps & { customer: Customer; onOrder: (id: string) => void }) {
+}: {
+  customer: Pick<Customer, 'id' | 'name'>;
+  revision: number;
+  refresh: () => void;
+  canOperate: boolean;
+  onOrder?: (id: string) => void;
+}) {
   const [contact, setContact] = useState<Contact | null>(null);
   const [newContact, setNewContact] = useState(false);
   const [address, setAddress] = useState<Address | null>(null);
   const [newAddress, setNewAddress] = useState(false);
   const details = useData<CustomerDetails>(`/customers/${customer.id}/details`, revision);
   const history = useData<{ total: number; items: PastOrder[] }>(
-    `/orders?customerId=${customer.id}&page=1`,
+    onOrder ? `/orders?customerId=${customer.id}&page=1` : null,
     revision,
   );
   return (
@@ -175,30 +183,76 @@ export function CustomerDirectory({
           <Empty>Sin direcciones guardadas.</Empty>
         )}
       </section>
-      <section className="panel">
-        <h3>Historial de pedidos</h3>
-        {history.data?.items.length ? (
-          <Table headers={['Pedido', 'Fecha', 'Destinatario', 'Estado', 'Precio aceptado', '']}>
-            {history.data.items.map((x) => (
-              <tr key={x.id}>
-                <td className="mono">{x.reference}</td>
-                <td>{date(x.createdAt)}</td>
-                <td>{x.recipientName}</td>
-                <td>{orderStatuses[x.status]}</td>
-                <td>{money(x.acceptedTotal)}</td>
-                <td>
-                  <button onClick={() => onOrder(x.id)}>Abrir</button>
-                </td>
-              </tr>
-            ))}
-          </Table>
-        ) : (
-          <Empty>Sin pedidos históricos.</Empty>
-        )}
-        {history.data && history.data.total > history.data.items.length && (
-          <p className="fine">Mostrando los 50 pedidos más recientes de {history.data.total}.</p>
-        )}
-      </section>
+      {canOperate && details.data && details.data.addresses.some((entry) => entry.active) && (
+        <section className="panel">
+          <h3>Direcciones predeterminadas</h3>
+          <Form
+            key={details.data.version}
+            label="Guardar direcciones predeterminadas"
+            onDone={refresh}
+            onSubmit={(f, key) =>
+              api(
+                `/customers/${customer.id}/default-addresses`,
+                {
+                  version: details.data!.version,
+                  pickupAddressId: val(f, 'pickup') || null,
+                  deliveryAddressId: val(f, 'delivery') || null,
+                },
+                'PUT',
+                key,
+              )
+            }
+          >
+            <div className="form-grid">
+              {(
+                [
+                  ['pickup', 'Recolección predeterminada', details.data.defaultPickupAddressId],
+                  ['delivery', 'Entrega predeterminada', details.data.defaultDeliveryAddressId],
+                ] as const
+              ).map(([name, label, selected]) => (
+                <Field key={name} label={label}>
+                  <select name={name} defaultValue={selected ?? ''}>
+                    <option value="">Sin preferencia</option>
+                    {details
+                      .data!.addresses.filter((entry) => entry.active)
+                      .map((entry) => (
+                        <option value={entry.id} key={entry.id}>
+                          {entry.label} · {entry.address}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+          </Form>
+        </section>
+      )}
+      {onOrder && (
+        <section className="panel">
+          <h3>Historial de pedidos</h3>
+          {history.data?.items.length ? (
+            <Table headers={['Pedido', 'Fecha', 'Destinatario', 'Estado', 'Precio aceptado', '']}>
+              {history.data.items.map((x) => (
+                <tr key={x.id}>
+                  <td className="mono">{x.reference}</td>
+                  <td>{date(x.createdAt)}</td>
+                  <td>{x.recipientName}</td>
+                  <td>{orderStatuses[x.status]}</td>
+                  <td>{money(x.acceptedTotal)}</td>
+                  <td>
+                    <button onClick={() => onOrder(x.id)}>Abrir</button>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          ) : (
+            <Empty>Sin pedidos históricos.</Empty>
+          )}
+          {history.data && history.data.total > history.data.items.length && (
+            <p className="fine">Mostrando los 50 pedidos más recientes de {history.data.total}.</p>
+          )}
+        </section>
+      )}
       {(newContact || contact) && (
         <Modal
           title={contact ? 'Editar contacto' : 'Nuevo contacto'}

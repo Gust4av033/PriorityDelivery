@@ -69,13 +69,21 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await page.getByRole('button', { name: 'Nuevo cliente' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nombre', { exact: true }).fill(`Prueba E2E ${suffix}`);
-  await dialog.getByLabel('Teléfono', { exact: true }).fill('70000000');
-  await dialog
-    .getByLabel('Dirección habitual', { exact: true })
-    .fill('Dirección ficticia exclusiva de desarrollo');
+  const phone = `7${String(suffix).slice(-7)}`;
+  await dialog.getByLabel('Teléfono', { exact: true }).fill(phone);
   await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('cell', { name: `Prueba E2E ${suffix}`, exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Nuevo cliente' }).click();
+  await dialog.getByLabel('Nombre', { exact: true }).fill(`Otro cliente E2E ${suffix}`);
+  await dialog.getByLabel('Teléfono', { exact: true }).fill(`${phone.slice(0, 4)}-${phone.slice(4)}`);
+  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: 'Posibles clientes duplicados' })).toContainText(
+    `Prueba E2E ${suffix}`,
+  );
+  await dialog.getByLabel('Revisé las coincidencias y necesito crear otra ficha').check();
+  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
   const customerRow = page.getByRole('row').filter({ hasText: `Prueba E2E ${suffix}` });
   await customerRow.getByRole('button', { name: 'Detalle e historial', exact: true }).click();
   const customerDialog = page.getByRole('dialog').last();
@@ -103,19 +111,33 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   }
   await expect(customerDialog.getByRole('cell', { name: 'Contacto E2E', exact: true })).toBeVisible();
   await expect(customerDialog.getByRole('cell', { name: 'Casa E2E', exact: true })).toBeVisible();
+  await customerDialog
+    .getByLabel('Recolección predeterminada')
+    .selectOption({ label: 'Casa E2E · Dirección de recolección E2E' });
+  await customerDialog
+    .getByLabel('Entrega predeterminada')
+    .selectOption({ label: 'Destino E2E · Dirección de entrega E2E' });
+  const defaultsSaved = page.waitForResponse(
+    (response) => response.url().endsWith('/default-addresses') && response.request().method() === 'PUT',
+  );
+  await customerDialog.getByRole('button', { name: 'Guardar direcciones predeterminadas' }).click();
+  expect((await defaultsSaved).ok()).toBe(true);
   await customerDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Vista general' })).toBeVisible();
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await page.getByRole('button', { name: 'Nueva solicitud' }).click();
   await dialog.getByLabel('Cliente remitente').selectOption({ label: `Prueba E2E ${suffix}` });
-  await dialog.getByLabel('Contacto guardado').selectOption({ label: 'Contacto E2E · 71112222 · Recipient' });
-  await dialog
-    .getByLabel('Recolección guardada')
-    .selectOption({ label: 'Casa E2E · Dirección de recolección E2E' });
-  await dialog
-    .getByLabel('Entrega guardada')
-    .selectOption({ label: 'Destino E2E · Dirección de entrega E2E' });
+  await expect(dialog.getByRole('textbox', { name: 'Nombre del destinatario', exact: true })).toHaveValue('Contacto E2E');
+  await expect(dialog.getByRole('textbox', { name: 'Dirección de recolección', exact: true })).toHaveValue('Dirección de recolección E2E');
+  await expect(dialog.getByRole('textbox', { name: 'Dirección de entrega', exact: true })).toHaveValue('Dirección de entrega E2E');
+  await dialog.getByRole('textbox', { name: 'Nombre del destinatario', exact: true }).fill('Destinatario editado E2E');
+  await dialog.getByLabel('Cliente remitente').selectOption({ label: `Otro cliente E2E ${suffix}` });
+  await expect(dialog.getByRole('textbox', { name: 'Nombre del destinatario', exact: true })).toHaveValue('Destinatario editado E2E');
+  await expect(dialog.getByRole('textbox', { name: 'Dirección de recolección', exact: true })).toHaveValue('');
+  await dialog.getByLabel('Cliente remitente').selectOption({ label: `Prueba E2E ${suffix}` });
+  await expect(dialog.getByRole('textbox', { name: 'Dirección de entrega', exact: true })).toHaveValue('Dirección de entrega E2E');
+  await expect(dialog.getByRole('textbox', { name: 'Nombre del destinatario', exact: true })).toHaveValue('Destinatario editado E2E');
   await dialog.getByLabel('Contenido', { exact: true }).fill('Documentos de prueba');
   await dialog.getByLabel('Peso (kg)', { exact: true }).fill('1');
   await dialog.getByLabel('Largo (cm)', { exact: true }).fill('20');
@@ -123,8 +145,25 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await dialog.getByLabel('Alto (cm)', { exact: true }).fill('2');
   await dialog.getByLabel('Valor declarado USD', { exact: true }).fill('20');
   await dialog.getByLabel('Estado exterior', { exact: true }).fill('Íntegro');
+  const requestKeys: string[] = [];
+  await page.route('**/api/orders', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    requestKeys.push(route.request().headers()['idempotency-key']);
+    if (requestKeys.length === 1) {
+      await route.fulfill({ status: 503, json: { title: 'Interrupción de prueba' } });
+    } else {
+      await route.continue();
+    }
+  });
+  await dialog.getByRole('button', { name: 'Crear solicitud', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Interrupción de prueba');
+  await expect(dialog.getByLabel('Contenido', { exact: true })).toHaveValue('Documentos de prueba');
   await dialog.getByRole('button', { name: 'Crear solicitud', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Información del servicio' })).toBeVisible();
+  expect(requestKeys).toHaveLength(2);
+  expect(requestKeys[0]).toBeTruthy();
+  expect(requestKeys[1]).toBe(requestKeys[0]);
+  await page.unroute('**/api/orders');
   await page.getByLabel('Km de entrega', { exact: true }).fill('3');
   await page.getByLabel('Km hasta recolección', { exact: true }).fill('2');
   await page.getByLabel('Navegación hasta entrega (min)', { exact: true }).fill('30');

@@ -10,7 +10,7 @@ public record AuthenticatorDisableRequest(string CurrentPassword, string Code) :
 public record UserRequest(string Email, string Password, string Role);
 public record UserAccessRequest(string ConcurrencyStamp, string Role, bool Active);
 public record PasswordChangeRequest(string CurrentPassword, string NewPassword) : ISensitiveRequest;
-public record CustomerRequest(string Name, string Phone, string? Email, string Address, bool Business, bool Active, long Version);
+public record CustomerRequest(string Name, string Phone, string? Email, string? Address, bool Business, bool Active, long Version);
 public record CourierRequest(string Name, string Phone, CourierStatus Status, decimal CapacityKg, int MaxConcurrentOrders, string Restrictions, long Version);
 public record SlotRequest(Guid CourierId, DateTimeOffset Start, DateTimeOffset End, bool Blocked, string Note);
 public record ZoneRequest(string Name, CoverageLevel Level, double[][] Coordinates, ServiceMode[] Modes, int StartHour, int EndHour, string Restrictions, bool Active, long Version);

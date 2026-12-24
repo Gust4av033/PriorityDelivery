@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Profitability } from './Incidents';
 import { CustomerDirectory } from './CustomerDirectory';
 import { CourierHistory } from './CourierHistory';
@@ -52,6 +52,8 @@ export function CatalogPage({
   const [page, setPage] = useState(1);
   const [directory, setDirectory] = useState<Customer | null>(null);
   const [courierHistory, setCourierHistory] = useState<Courier | null>(null);
+  const [matchReview, setMatchReview] = useState<{ fingerprint: string; items: Customer[] }>();
+  const checkedRequest = useRef('');
   const customer = kind === 'customers';
   const query = new URLSearchParams({ page: String(page), q: search }).toString();
   const { data, error, loading } = useData<{
@@ -98,29 +100,39 @@ export function CatalogPage({
                 </td>
                 <td>{x.phone}</td>
                 <td>
-                  {customer
-                    ? (x as Customer).business
-                      ? 'Empresa'
-                      : 'Persona'
-                    : (
-                        <span className={`badge courier-${(x as Courier).status}`}>
-                          {courierStatuses[(x as Courier).status]}
-                        </span>
-                      )}
+                  {customer ? (
+                    (x as Customer).business ? (
+                      'Empresa'
+                    ) : (
+                      'Persona'
+                    )
+                  ) : (
+                    <span className={`badge courier-${(x as Courier).status}`}>
+                      {courierStatuses[(x as Courier).status]}
+                    </span>
+                  )}
                 </td>
                 <td>
-                  {customer
-                    ? (x as Customer).active
-                      ? <span className="badge tone-positive">Activo</span>
-                      : <span className="badge">Inactivo</span>
-                    : `${(x as Courier).capacityKg} kg · ${(x as Courier).maxConcurrentOrders} pedido(s)`}
+                  {customer ? (
+                    (x as Customer).active ? (
+                      <span className="badge tone-positive">Activo</span>
+                    ) : (
+                      <span className="badge">Inactivo</span>
+                    )
+                  ) : (
+                    `${(x as Courier).capacityKg} kg · ${(x as Courier).maxConcurrentOrders} pedido(s)`
+                  )}
                 </td>
                 <td>
                   <div className="record-actions">
                     {customer ? (
-                      <button className="text-button" onClick={() => setDirectory(x as Customer)}>Detalle e historial</button>
+                      <button className="text-button" onClick={() => setDirectory(x as Customer)}>
+                        Detalle e historial
+                      </button>
                     ) : (
-                      <button className="text-button" onClick={() => setCourierHistory(x as Courier)}>Servicios e historial</button>
+                      <button className="text-button" onClick={() => setCourierHistory(x as Courier)}>
+                        Servicios e historial
+                      </button>
                     )}
                     {canOperate && <button onClick={() => setEdit(x)}>Editar</button>}
                   </div>
@@ -148,15 +160,32 @@ export function CatalogPage({
       {edit !== undefined && (
         <Modal
           title={edit ? 'Editar registro' : customer ? 'Nuevo cliente' : 'Nuevo repartidor'}
-          onClose={() => setEdit(undefined)}
+          onClose={() => {
+            setEdit(undefined);
+            setMatchReview(undefined);
+          }}
         >
           <Form
             onDone={() => {
               setEdit(undefined);
+              setMatchReview(undefined);
               refresh();
             }}
-            onSubmit={(f, key) =>
-              api(
+            onSubmit={async (f, key) => {
+              if (customer && !edit && checkedRequest.current !== key) {
+                const query = new URLSearchParams({ name: val(f, 'name'), phone: val(f, 'phone') });
+                const fingerprint = query.toString();
+                const matches = await api<Customer[]>(`/customers/matches?${query}`);
+                if (
+                  matches.length &&
+                  (matchReview?.fingerprint !== fingerprint || !check(f, 'similarReviewed'))
+                ) {
+                  setMatchReview({ fingerprint, items: matches });
+                  throw new Error('Revisa las coincidencias antes de guardar otra ficha.');
+                }
+                checkedRequest.current = key;
+              }
+              await api(
                 `/${kind}${edit ? `/${edit.id}` : ''}`,
                 customer
                   ? {
@@ -164,8 +193,8 @@ export function CatalogPage({
                       phone: val(f, 'phone'),
                       email: val(f, 'email') || null,
                       address: val(f, 'address'),
-                      business: check(f, 'business'),
-                      active: check(f, 'active'),
+                      business: val(f, 'customerType') === 'business',
+                      active: !edit || check(f, 'active'),
                       version: edit?.version ?? 0,
                     }
                   : {
@@ -179,28 +208,57 @@ export function CatalogPage({
                     },
                 edit ? 'PUT' : 'POST',
                 key,
-              )
-            }
+              );
+            }}
           >
+            {customer && (
+              <Field label="Tipo de cliente">
+                <select
+                  name="customerType"
+                  defaultValue={(edit as Customer | null)?.business ? 'business' : 'person'}
+                >
+                  <option value="person">Persona</option>
+                  <option value="business">Empresa</option>
+                </select>
+              </Field>
+            )}
             <div className="form-grid">
-              <Field label="Nombre">
-                <input name="name" defaultValue={edit?.name} maxLength={160} required />
+              <Field
+                label="Nombre"
+                hint={
+                  customer
+                    ? 'Nombre completo para persona, o nombre comercial o razón social para empresa.'
+                    : undefined
+                }
+              >
+                <input
+                  name="name"
+                  defaultValue={edit?.name}
+                  maxLength={160}
+                  required
+                  onChange={() => setMatchReview(undefined)}
+                />
               </Field>
               <Field label="Teléfono">
-                <input name="phone" type="tel" maxLength={40} defaultValue={edit?.phone} required />
+                <input
+                  name="phone"
+                  type="tel"
+                  maxLength={40}
+                  defaultValue={edit?.phone}
+                  required
+                  onChange={() => setMatchReview(undefined)}
+                />
               </Field>
               {customer ? (
                 <>
                   <Field label="Correo (opcional)">
                     <input name="email" type="email" defaultValue={(edit as Customer)?.email ?? ''} />
                   </Field>
-                  <Field label="Dirección habitual">
-                    <input
-                      name="address"
-                      defaultValue={(edit as Customer)?.address}
-                      required
-                      maxLength={1000}
-                    />
+                  <Field
+                    label="Dirección habitual"
+                    hint="Opcional. Las direcciones con coordenadas se agregan en el directorio."
+                  >
+                    <input name="address" defaultValue={(edit as Customer)?.address} maxLength={1000} />
                   </Field>
                 </>
               ) : (
@@ -247,8 +305,25 @@ export function CatalogPage({
             </div>
             {customer && (
               <>
-                <Check name="business" label="Cuenta empresarial" checked={(edit as Customer)?.business} />
-                <Check name="active" label="Cliente activo" checked={(edit as Customer)?.active ?? true} />
+                {edit && <Check name="active" label="Cliente activo" checked={(edit as Customer).active} />}
+                {!edit && matchReview && (
+                  <section className="panel" aria-label="Posibles clientes duplicados">
+                    <h3>Coincidencias por nombre o teléfono</h3>
+                    <ul>
+                      {matchReview.items.map((entry) => (
+                        <li key={entry.id}>
+                          <button type="button" className="text-button" onClick={() => setDirectory(entry)}>
+                            {entry.name} · {entry.phone} · {entry.active ? 'Activo' : 'Inactivo'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <Check
+                      name="similarReviewed"
+                      label="Revisé las coincidencias y necesito crear otra ficha"
+                    />
+                  </section>
+                )}
               </>
             )}
           </Form>
@@ -261,7 +336,6 @@ export function CatalogPage({
             revision={revision}
             refresh={refresh}
             canOperate={canOperate}
-            isAdmin={false}
             onOrder={(id) => {
               setDirectory(null);
               window.dispatchEvent(new CustomEvent('open-order', { detail: id }));

@@ -12,13 +12,29 @@ public static class CatalogEndpoints
         api.MapGet("/customers", async (AppDbContext db, string? q, int? page) =>
         {
             var query = db.Customers.AsNoTracking();
-            if (!string.IsNullOrWhiteSpace(q)) { var term = q.Trim(); query = query.Where(x => x.Name.Contains(term) || x.Phone.Contains(term)); }
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim().ToLowerInvariant();
+                query = query.Where(x => x.Name.ToLower().Contains(term) || x.Phone.Contains(term));
+            }
             if (page is null) return Results.Json((await query.OrderBy(x => x.Name).Take(500).ToListAsync()).Select(Views.Customer));
             var number = page.Value; TariffRules.Require(number is > 0 and <= 100000, "Página inválida.");
             var total = await query.CountAsync();
             var items = (await query.OrderBy(x => x.Name).Skip((number - 1) * 50).Take(50).ToListAsync()).Select(Views.Customer);
             return Results.Json(new { total, page = number, items });
         });
+        api.MapGet("/customers/matches", async (string name, string phone, AppDbContext db) =>
+        {
+            Commands.Text(name, "Nombre", 160);
+            Commands.Text(phone, "Teléfono", 40);
+            var normalizedName = name.Trim().ToLowerInvariant();
+            var normalizedPhone = phone.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "");
+            var matches = await db.Customers.AsNoTracking()
+                .Where(x => x.Name.ToLower() == normalizedName || (normalizedPhone != "" &&
+                    x.Phone.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "") == normalizedPhone))
+                .OrderByDescending(x => x.Active).ThenBy(x => x.Name).ThenBy(x => x.Id).Take(10).ToListAsync();
+            return matches.Select(Views.Customer);
+        }).RequireAuthorization("Operate");
         api.MapPost("/customers", (CustomerRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, async () =>
         {
             var x = new Customer(); SetCustomer(x, r); db.Customers.Add(x); await Task.CompletedTask; return Commands.View(() => Views.Customer(x));
@@ -139,9 +155,10 @@ public static class CatalogEndpoints
     }
     private static void SetCustomer(Customer x, CustomerRequest r)
     {
-        Commands.Text(r.Name, "Nombre", 160); Commands.Text(r.Phone, "Teléfono", 40); Commands.Text(r.Address, "Dirección");
+        Commands.Text(r.Name, "Nombre", 160); Commands.Text(r.Phone, "Teléfono", 40);
+        TariffRules.Require((r.Address?.Length ?? 0) <= 1000, "Dirección demasiado larga.");
         TariffRules.Require(r.Email is null || (r.Email.Length <= 254 && System.Net.Mail.MailAddress.TryCreate(r.Email, out _)), "Correo inválido.");
-        x.Name = r.Name.Trim(); x.Phone = r.Phone.Trim(); x.Email = r.Email; x.Address = r.Address.Trim(); x.Business = r.Business; x.Active = r.Active;
+        x.Name = r.Name.Trim(); x.Phone = r.Phone.Trim(); x.Email = r.Email; x.Address = r.Address?.Trim() ?? ""; x.Business = r.Business; x.Active = r.Active;
     }
     private static void SetCourier(Courier x, CourierRequest r)
     {

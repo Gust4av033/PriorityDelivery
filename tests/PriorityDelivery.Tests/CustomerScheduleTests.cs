@@ -23,11 +23,28 @@ public partial class IntegrationTests
         Assert.Contains(history!["items"]!.AsArray(), x => x!["id"]!.GetValue<Guid>() == Id(order));
         var details = await c.GetFromJsonAsync<JsonObject>($"/api/customers/{customerId}/details"); Assert.Equal(1, details!["totalOrders"]!.GetValue<int>());
         Assert.Single(details["contacts"]!.AsArray()); Assert.Single(details["addresses"]!.AsArray());
+        var delivery = await Send(c, $"/customers/{customerId}/addresses",
+            new AddressRequest(0, "Destino de prueba", "Dirección de entrega de prueba", 13.71, -89.21, "", true));
+        Ok(delivery);
+        var defaults = new DefaultAddressesRequest(Version(details), Id(address.Body), Id(delivery.Body));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/customers/{otherId}/default-addresses",
+            defaults, method: HttpMethod.Put)).Status);
+        Ok(await Send(c, $"/customers/{customerId}/default-addresses", defaults, method: HttpMethod.Put));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(c, $"/customers/{customerId}/default-addresses",
+            defaults, method: HttpMethod.Put)).Status);
+        var withDefaults = await c.GetFromJsonAsync<JsonObject>($"/api/customers/{customerId}/details");
+        Assert.Equal(Id(address.Body), withDefaults!["defaultPickupAddressId"]!.GetValue<Guid>());
+        Assert.Equal(Id(delivery.Body), withDefaults["defaultDeliveryAddressId"]!.GetValue<Guid>());
         var updated = await Send(c, $"/customers/{customerId}/contacts/{Id(contact.Body)}", new ContactRequest(Version(contact.Body), ContactRole.Recipient, "Contacto actualizado", "+503 7123", null, "Cese de prueba", false), method: HttpMethod.Put); Ok(updated);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(c, $"/customers/{customerId}/contacts/{Id(contact.Body)}", new ContactRequest(Version(contact.Body), ContactRole.Other, "Versión obsoleta", "70000000", null, "", true), method: HttpMethod.Put)).Status);
         var updatedAddress = await Send(c, $"/customers/{customerId}/addresses/{Id(address.Body)}", new AddressRequest(Version(address.Body), "Oficina archivada", "Dirección de prueba", 13.71, -89.21, "", false), method: HttpMethod.Put); Ok(updatedAddress);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(c, $"/customers/{customerId}/addresses/{Id(address.Body)}", new AddressRequest(Version(updatedAddress.Body), "Inválida", "", 200, 300, "", true), method: HttpMethod.Put)).Status);
-        var retained = await c.GetFromJsonAsync<JsonObject>($"/api/customers/{customerId}/details"); Assert.False(retained!["contacts"]![0]!["active"]!.GetValue<bool>()); Assert.False(retained["addresses"]![0]!["active"]!.GetValue<bool>());
+        var retained = await c.GetFromJsonAsync<JsonObject>($"/api/customers/{customerId}/details");
+        Assert.False(retained!["contacts"]![0]!["active"]!.GetValue<bool>());
+        Assert.Contains(retained["addresses"]!.AsArray(), entry =>
+            entry!["id"]!.GetValue<Guid>() == Id(address.Body) && !entry["active"]!.GetValue<bool>());
+        Assert.Null(retained["defaultPickupAddressId"]);
+        Assert.Equal(Id(delivery.Body), retained["defaultDeliveryAddressId"]!.GetValue<Guid>());
     }
     [PostgresFact]
     public async Task Recurring_schedules_respect_local_time_and_active_orders_cannot_lose_capacity()

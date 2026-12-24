@@ -15,6 +15,8 @@ public class Customer : Entity
     public string? Email { get; set; }
     public string Address { get; set; } = "";
     public bool Business { get; set; }
+    public Guid? DefaultPickupAddressId { get; set; }
+    public Guid? DefaultDeliveryAddressId { get; set; }
     public bool Active { get; set; } = true;
 }
 public class Courier : Entity

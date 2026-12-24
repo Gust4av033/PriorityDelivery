@@ -596,6 +596,12 @@ namespace PriorityDelivery.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DefaultDeliveryAddressId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DefaultPickupAddressId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Email")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");

@@ -8,7 +8,7 @@ Rama: `feature/foundation-admin`. La fase 1 tiene una entrega interna extensa y 
 |---|---|
 | Base | Monorepo, ASP.NET Core .NET 10, EF Core, PostgreSQL/PostGIS, React/TypeScript, OpenAPI, SignalR y migraciones explícitas |
 | Seguridad interna | Identity, cookies HttpOnly, CSRF, bloqueo y límite de login, roles, sesiones revocables por security stamp, alta/rol/baja/reactivación auditable, protección del último administrador, cambio de contraseña y TOTP configurable con desafío en login |
-| Clientes | Búsqueda/paginación, cuentas empresariales básicas, contactos/direcciones con coordenadas e inactivación sin borrar; historial navegable desde el perfil |
+| Clientes | Alta de personas y empresas con revisión de coincidencias, contactos y direcciones con coordenadas, preferencias de recolección y entrega e historial navegable desde el perfil. La nueva solicitud reutiliza el directorio y conserva los bloques editados al cambiar de cliente. |
 | Repartidores | Perfil, capacidad, restricciones, vehículo, búsqueda/paginación e historial de pedidos navegable |
 | Disponibilidad | Horarios puntuales/recurrentes, edición y cancelación con motivo e historial; reservas, extensión/reasignación y revalidación de capacidad/ruta/vehículo/custodia |
 | Tarifas/cobertura | Cuatro modalidades, precios `decimal`, borradores con autor/motivo, publicación explícita con vigencia y referencias, snapshots históricos, desglose por concepto/cantidad/tarifa/cálculo, separación de precios/recargos, límites de mercancía y parámetros GPS, reglas y zonas PostGIS; confirmaciones extraordinarias manuales |
@@ -30,6 +30,8 @@ Android y el portal público del cliente tienen directorios/contratos preparados
 - .NET SDK portable 10.0.404, PostgreSQL portable 17.12 y PostGIS 3.7.0 disponibles localmente.
 
 ## Pendiente antes de una operación real
+
+- Proveedores operativos: falta definir si el directorio cubrirá talleres y combustible, mensajeros subcontratados u otro tipo de proveedor. El módulo de vehículos ya registra gastos y mantenimiento.
 
 - Recuperación de contraseñas: falta un canal de correo/notificación autorizado; por ahora un usuario con sesión cambia su contraseña y un administrador gestiona accesos.
 - Recuperación TOTP/códigos de respaldo y política obligatoria de MFA por rol; el alta TOTP actual es opcional y requiere conservar la clave en un autenticador del usuario.

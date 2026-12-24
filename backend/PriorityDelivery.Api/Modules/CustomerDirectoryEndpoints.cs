@@ -5,6 +5,7 @@ using PriorityDelivery.Api.Persistence;
 namespace PriorityDelivery.Api.Modules;
 public record ContactRequest(long Version, ContactRole Role, string Name, string Phone, string? Email, string Notes, bool Active);
 public record AddressRequest(long Version, string Label, string Address, double Latitude, double Longitude, string Instructions, bool Active);
+public record DefaultAddressesRequest(long Version, Guid? PickupAddressId, Guid? DeliveryAddressId);
 
 public static class CustomerDirectoryEndpoints
 {
@@ -15,8 +16,29 @@ public static class CustomerDirectoryEndpoints
             var customer = await db.Customers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
             var contacts = await db.CustomerContacts.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Name).ToListAsync();
             var addresses = await db.CustomerAddresses.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Label).ToListAsync();
-            return new { customer = Views.Customer(customer), contacts = contacts.Select(ContactView), addresses = addresses.Select(AddressView), totalOrders = await db.Orders.CountAsync(x => x.CustomerId == id) };
+            return new
+            {
+                customer = Views.Customer(customer),
+                customer.Version,
+                defaultPickupAddressId = addresses.FirstOrDefault(x => x.Active && x.Id == customer.DefaultPickupAddressId)?.Id,
+                defaultDeliveryAddressId = addresses.FirstOrDefault(x => x.Active && x.Id == customer.DefaultDeliveryAddressId)?.Id,
+                contacts = contacts.Select(ContactView),
+                addresses = addresses.Select(AddressView),
+                totalOrders = await db.Orders.CountAsync(x => x.CustomerId == id)
+            };
         });
+        api.MapPut("/customers/{id:guid}/default-addresses", (Guid id, DefaultAddressesRequest r, AppDbContext db, Commands cmd) =>
+            cmd.Run(r, async () =>
+            {
+                var customer = await db.Customers.FindAsync(id) ?? throw new KeyNotFoundException();
+                Commands.Version(customer, r.Version);
+                var selected = new[] { r.PickupAddressId, r.DeliveryAddressId }.OfType<Guid>().Distinct().ToArray();
+                var count = await db.CustomerAddresses.CountAsync(x => x.CustomerId == id && x.Active && selected.Contains(x.Id));
+                TariffRules.Require(count == selected.Length, "Selecciona direcciones activas de este cliente.");
+                customer.DefaultPickupAddressId = r.PickupAddressId;
+                customer.DefaultDeliveryAddressId = r.DeliveryAddressId;
+                return Commands.View(() => new { customer.Version, customer.DefaultPickupAddressId, customer.DefaultDeliveryAddressId });
+            })).RequireAuthorization("Operate");
         api.MapPost("/customers/{customerId:guid}/contacts", (Guid customerId, ContactRequest r, AppDbContext db, Commands cmd) => cmd.Run(r, async () =>
         {
             _ = await db.Customers.FindAsync(customerId) ?? throw new KeyNotFoundException(); var x = new CustomerContact { CustomerId = customerId }; Set(x, r); db.CustomerContacts.Add(x); return Commands.View(() => ContactView(x));

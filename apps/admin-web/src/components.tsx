@@ -11,15 +11,16 @@ import {
 import { api } from './api';
 import { modes, statuses, type Mode, type Status } from './types';
 
-export function useData<T>(path: string, revision = 0) {
+export function useData<T>(path: string | null, revision = 0) {
   const [result, setResult] = useState<{
-    path: string;
+    path: string | null;
     revision: number;
     data?: T;
     error: string;
     loading: boolean;
-  }>({ path, revision, error: '', loading: true });
+  }>({ path, revision, error: '', loading: !!path });
   useEffect(() => {
+    if (!path) return;
     let alive = true;
     setResult((current) => ({
       path,
@@ -39,6 +40,7 @@ export function useData<T>(path: string, revision = 0) {
       alive = false;
     };
   }, [path, revision]);
+  if (!path) return { data: undefined, error: '', loading: false };
   if (result.path !== path) return { data: undefined, error: '', loading: true };
   return result.revision === revision ? result : { ...result, error: '', loading: true };
 }
@@ -67,19 +69,42 @@ export function Loading() {
 }
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   const id = useId();
+  const [validation, setValidation] = useState('');
   const control =
-    hint && isValidElement<{ 'aria-describedby'?: string }>(children)
+    (hint || validation) &&
+    isValidElement<{ 'aria-describedby'?: string; 'aria-invalid'?: boolean }>(children)
       ? cloneElement(children, {
-          'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' '),
+          'aria-describedby': [children.props['aria-describedby'], hint && id, validation && `${id}-error`]
+            .filter(Boolean)
+            .join(' '),
+          'aria-invalid': validation ? true : children.props['aria-invalid'],
         })
       : children;
   return (
-    <div className="field">
+    <div
+      className="field"
+      onChange={() => setValidation('')}
+      onInvalid={(event) => {
+        const target = event.target;
+        if (
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLSelectElement ||
+          target instanceof HTMLTextAreaElement
+        ) {
+          setValidation(target.validationMessage);
+        }
+      }}
+    >
       <label>
         <span>{label}</span>
         {control}
       </label>
       {hint && <small id={id}>{hint}</small>}
+      {validation && (
+        <small className="field-error" id={`${id}-error`}>
+          {validation}
+        </small>
+      )}
     </div>
   );
 }
@@ -88,16 +113,19 @@ export function Form({
   children,
   label = 'Guardar',
   onDone,
+  retrySameData = false,
 }: {
   onSubmit: (data: FormData, key: string) => Promise<unknown>;
   children: ReactNode;
   label?: string;
   onDone?: () => void;
+  retrySameData?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const key = useRef(crypto.randomUUID());
+  const lastData = useRef<string | undefined>(undefined);
   const inFlight = useRef(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -108,6 +136,11 @@ export function Form({
     setSaved(false);
     const data = new FormData(e.currentTarget);
     try {
+      if (retrySameData) {
+        const fingerprint = JSON.stringify([...data.entries()]);
+        if (lastData.current !== fingerprint) key.current = crypto.randomUUID();
+        lastData.current = fingerprint;
+      }
       await onSubmit(data, key.current);
       key.current = crypto.randomUUID();
       setSaved(true);
@@ -123,7 +156,7 @@ export function Form({
     <form
       onSubmit={submit}
       onChange={() => {
-        key.current = crypto.randomUUID();
+        if (!retrySameData) key.current = crypto.randomUUID();
         setSaved(false);
       }}
     >
