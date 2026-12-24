@@ -14,6 +14,7 @@ import {
   Form,
   Loading,
   Modal,
+  ModeBadge,
   Table,
   check,
   num,
@@ -33,10 +34,18 @@ import {
   type Tariff,
 } from './types';
 
-export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpened?: () => void }) {
+const modePriority: Record<Mode, number> = { Standard: 0, Express: 1, Urgent: 2, Emergency: 3 };
+
+export function Orders(props: PageProps & {
+  initialStatus?: Status;
+  initialOrderId?: string;
+  onOrderOpened?: () => void;
+}) {
   const { revision, refresh, canOperate } = props;
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<string>(props.initialStatus ?? '');
+  const [mode, setMode] = useState('');
+  const [sort, setSort] = useState('recent');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const [create, setCreate] = useState(false);
@@ -48,37 +57,65 @@ export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpen
   }, [props.initialOrderId]);
   const query = new URLSearchParams({ q, page: String(page) });
   if (status) query.set('status', status);
-  const { data, error, loading } = useData<{ items: Order[]; total: number }>(`/orders?${query}`, revision);
-  if (selected) return <OrderDetail id={selected} onBack={() => setSelected(undefined)} {...props} />;
+  const { data, error, loading } = useData<{ items: Order[]; total: number; pageSize: number }>(
+    `/orders?${query}`,
+    revision,
+  );
+  const orders = data?.items.filter((order) => !mode || order.mode === mode) ?? [];
+  if (sort === 'priority') orders.sort((a, b) => modePriority[b.mode] - modePriority[a.mode]);
+  if (sort === 'oldest') orders.reverse();
+
+  function focusOrderSurface() {
+    window.requestAnimationFrame(() => document.getElementById('order-surface')?.focus());
+  }
+  function openOrder(id: string) {
+    setSelected(id);
+    focusOrderSurface();
+  }
+  if (selected) {
+    return (
+      <OrderDetail
+        key={selected}
+        id={selected}
+        onBack={() => {
+          setSelected(undefined);
+          focusOrderSurface();
+        }}
+        {...props}
+      />
+    );
+  }
   return (
-    <>
-      <div className="section-toolbar">
+    <div id="order-surface" tabIndex={-1}>
+      <div className="section-toolbar order-toolbar">
         <div className="filters">
-          <input
-            className="search"
-            aria-label="Buscar pedidos"
-            placeholder="Buscar pedido, cliente o destinatario…"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
-          />
-          <select
-            aria-label="Filtrar por estado"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todos los estados</option>
-            {Object.entries(statuses).map(([v, t]) => (
-              <option value={v} key={v}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <Field label="Buscar pedidos">
+            <input
+              className="search"
+              type="search"
+              placeholder="Referencia, cliente o destinatario"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+            />
+          </Field>
+          <Field label="Estado">
+            <select
+              aria-label="Filtrar por estado"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Todos los estados</option>
+              {Object.entries(statuses).map(([value, label]) => (
+                <option value={value} key={value}>{label}</option>
+              ))}
+            </select>
+          </Field>
         </div>
         {canOperate && (
           <button className="primary" onClick={() => setCreate(true)}>
@@ -87,11 +124,35 @@ export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpen
         )}
       </div>
       <ErrorBox message={error} />
-      <section className="panel">
+      <section className="panel order-list" aria-labelledby="order-list-title">
+        <div className="panel-heading order-list-head">
+          <div>
+            <h2 id="order-list-title">Listado de pedidos</h2>
+            {data && <small>{data.total} resultados de búsqueda</small>}
+          </div>
+          <div className="filters order-view-filters">
+            <Field label="Modalidad en esta página">
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="">Todas las modalidades</option>
+                {Object.entries(modes).map(([value, label]) => (
+                  <option value={value} key={value}>{label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Orden en esta página">
+              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="recent">Más recientes</option>
+                <option value="oldest">Más antiguos</option>
+                <option value="priority">Mayor prioridad</option>
+              </select>
+            </Field>
+          </div>
+        </div>
         {loading && !data ? (
           <Loading />
-        ) : data?.items.length ? (
+        ) : orders.length ? (
           <Table
+            label="Pedidos"
             headers={[
               'Pedido',
               'Cliente / destinatario',
@@ -99,46 +160,51 @@ export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpen
               'Estado',
               'Total aceptado',
               'Recibido',
-              '',
             ]}
           >
-            {data.items.map((o) => (
-              <tr key={o.id}>
+            {orders.map((o) => (
+              <tr key={o.id} className={`order-row-${o.mode}`}>
                 <td className="mono">
-                  <button className="text-button" onClick={() => setSelected(o.id)}>
-                    {o.reference}
+                  <button className="text-button" onClick={() => openOrder(o.id)}>
+                    {o.reference} <span aria-hidden="true">↗</span>
                   </button>
                 </td>
                 <td>
                   <strong>{o.customerName}</strong>
                   <small>{o.recipientName}</small>
                 </td>
-                <td>{modes[o.mode]}</td>
+                <td>
+                  <ModeBadge mode={o.mode} />
+                </td>
                 <td>
                   <Badge status={o.status} />
                 </td>
-                <td>{money(o.acceptedTotal)}</td>
-                <td>{date(o.createdAt)}</td>
+                <td className="amount">{money(o.acceptedTotal)}</td>
                 <td>
-                  <button aria-label={`Abrir ${o.reference}`} onClick={() => setSelected(o.id)}>
-                    ↗
-                  </button>
+                  <time dateTime={o.createdAt}>{date(o.createdAt)}</time>
                 </td>
               </tr>
             ))}
           </Table>
         ) : (
-          <Empty>No hay pedidos que coincidan con esta consulta.</Empty>
+          !error && (
+            <Empty>
+              {data?.items.length && mode
+                ? 'No hay pedidos de esta modalidad en la página actual.'
+                : 'No hay pedidos que coincidan con esta consulta.'}
+            </Empty>
+          )
         )}
         <div className="pagination">
           <span>
-            {data?.total ?? 0} pedidos · Página {page}
+            Página {page}{data && ` de ${Math.max(1, Math.ceil(data.total / data.pageSize))}`}
+            {data && mode && ` · ${orders.length} de ${data.items.length} visibles`}
           </span>
           <div>
-            <button disabled={page === 1} onClick={() => setPage((x) => x - 1)}>
+            <button disabled={page === 1} onClick={() => setPage((x) => Math.max(1, x - 1))}>
               Anterior
             </button>
-            <button disabled={page * 50 >= (data?.total ?? 0)} onClick={() => setPage((x) => x + 1)}>
+            <button disabled={!data || page * data.pageSize >= data.total} onClick={() => setPage((x) => x + 1)}>
               Siguiente
             </button>
           </div>
@@ -151,12 +217,12 @@ export function Orders(props: PageProps & { initialOrderId?: string; onOrderOpen
             onDone={(id) => {
               setCreate(false);
               refresh();
-              setSelected(id);
+              openOrder(id);
             }}
           />
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 function OrderForm({
@@ -235,6 +301,7 @@ function OrderForm({
           onDone(result.id);
         }}
       >
+        <h3>Cliente y destinatario</h3>
         <div className="form-grid">
           <Field label="Buscar cliente por nombre o teléfono">
             <input
@@ -441,6 +508,18 @@ const nextStates: Partial<Record<Status, Status[]>> = {
   AtDelivery: ['Delivered', 'Incident', 'Returning'],
   Returning: ['Returned', 'Incident'],
 };
+const orderSections = [
+  ['order-info', 'Servicio y precio'],
+  ['order-actions', 'Acciones operativas'],
+  ['order-history', 'Historial'],
+  ['order-quotes', 'Cotizaciones'],
+  ['order-custody', 'Custodia'],
+  ['order-tracking', 'Seguimiento'],
+  ['order-legal', 'Expediente legal'],
+  ['order-incidents', 'Incidencias'],
+  ['order-measurements', 'Mediciones'],
+] as const;
+
 function OrderDetail({
   id,
   onBack,
@@ -455,16 +534,17 @@ function OrderDetail({
   const [editing, setEditing] = useState(false);
   if (!d)
     return (
-      <>
+      <div id="order-surface" tabIndex={-1}>
         <button onClick={onBack}>← Volver a pedidos</button>
         <ErrorBox message={error} />
         {loading && <Loading />}
-      </>
+      </div>
     );
   const o = d.order;
   const quote = d.quotes.find((q) => q.id === (o.acceptedQuoteId ?? o.currentQuoteId));
   const activeTariffs = tariffs.data?.filter((t) => t.isActive) ?? [];
   const terminal = ['Delivered', 'Returned', 'Cancelled'].includes(o.status);
+  const sections = orderSections.filter(([target]) => target !== 'order-actions' || (canOperate && !terminal));
   const incidentFrom = [...d.history].reverse().find((h) => h.to === 'Incident')?.from;
   const incidentCustody =
     incidentFrom && ['Collected', 'InTransit', 'AtDelivery', 'Returning'].includes(incidentFrom);
@@ -478,16 +558,39 @@ function OrderDetail({
         ]
       : (nextStates[o.status] ?? []);
   return (
-    <>
-      <div className="section-toolbar">
-        <button onClick={onBack}>← Pedidos</button>
-        <span className="mono">
-          {o.reference} · versión {o.version}
-        </span>
-        <Badge status={o.status} />
+    <div id="order-surface" tabIndex={-1}>
+      <div className="order-heading panel">
+        <button className="text-button" onClick={onBack}>
+          <span aria-hidden="true">←</span> Volver a pedidos
+        </button>
+        <div className="order-title">
+          <div>
+            <h2>{o.reference}</h2>
+            <small>Versión {o.version} · Recibido {date(o.createdAt)}</small>
+          </div>
+          <div className="record-badges">
+            <ModeBadge mode={o.mode} />
+            <Badge status={o.status} />
+          </div>
+        </div>
       </div>
+      <nav className="order-jump" aria-label="Secciones del pedido">
+        {sections.map(([target, label]) => (
+          <button
+            key={target}
+            className="text-button"
+            onClick={() => {
+              const section = document.getElementById(target);
+              section?.focus({ preventScroll: true });
+              section?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
       <ErrorBox message={error} />
-      <div className="detail-grid">
+      <div className="detail-grid order-section" id="order-info" tabIndex={-1}>
         <section className="panel">
           <div className="panel-heading">
             <h2>Información del servicio</h2>
@@ -506,8 +609,6 @@ function OrderDetail({
             <dd>{o.pickupAddress}</dd>
             <dt>Entrega</dt>
             <dd>{o.deliveryAddress}</dd>
-            <dt>Modalidad</dt>
-            <dd>{modes[o.mode]}</dd>
             <dt>Mercancía</dt>
             <dd>
               {o.cargo.description} · {o.cargo.weightKg} kg · {money(o.cargo.declaredValue)} declarados
@@ -586,7 +687,7 @@ function OrderDetail({
         </section>
       </div>
       {canOperate && !terminal && (
-        <div className="detail-grid">
+        <div className="detail-grid order-section" id="order-actions" tabIndex={-1}>
           {!o.acceptedQuoteId && (
             <section className="panel">
               <h2>{quote ? 'Nueva cotización' : 'Cotizar solicitud'}</h2>
@@ -881,7 +982,7 @@ function OrderDetail({
           </section>
         </div>
       )}
-      <section className="panel">
+      <section className="panel order-section" id="order-history" tabIndex={-1}>
         <h2>Historial del pedido</h2>
         <ol className="timeline">
           {d.history.map((h) => (
@@ -898,7 +999,7 @@ function OrderDetail({
           ))}
         </ol>
       </section>
-      <section className="panel">
+      <section className="panel order-section" id="order-quotes" tabIndex={-1}>
         <h2>Expediente de cotizaciones</h2>
         {d.quotes.length ? (
           d.quotes.map((q) => (
@@ -922,11 +1023,21 @@ function OrderDetail({
           <Empty>Sin cotizaciones registradas.</Empty>
         )}
       </section>
-      <Custody order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
-      <OrderTracking order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
-      <OrderLegal order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
-      <Incidents order={o} revision={revision} refresh={refresh} canOperate={canOperate} isAdmin={isAdmin} />
-      <OrderMeasurements order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      <div className="order-section" id="order-custody" tabIndex={-1}>
+        <Custody order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      </div>
+      <div className="order-section" id="order-tracking" tabIndex={-1}>
+        <OrderTracking order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      </div>
+      <div className="order-section" id="order-legal" tabIndex={-1}>
+        <OrderLegal order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      </div>
+      <div className="order-section" id="order-incidents" tabIndex={-1}>
+        <Incidents order={o} revision={revision} refresh={refresh} canOperate={canOperate} isAdmin={isAdmin} />
+      </div>
+      <div className="order-section" id="order-measurements" tabIndex={-1}>
+        <OrderMeasurements order={o} revision={revision} refresh={refresh} canOperate={canOperate} />
+      </div>
       {editing && (
         <Modal title="Editar solicitud" onClose={() => setEditing(false)}>
           <OrderForm
@@ -939,6 +1050,6 @@ function OrderDetail({
           />
         </Modal>
       )}
-    </>
+    </div>
   );
 }

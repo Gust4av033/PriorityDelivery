@@ -98,10 +98,10 @@ export function Incidents(props: PageProps & { order?: Order }) {
         <Table headers={['Pedido', 'Tipo', 'Descripción', 'Estado', 'Responsable', '']}>
           {data.items.map((x) => (
             <tr key={x.id}>
-              <td>{x.reference}</td>
+              <td><strong className="mono">{x.reference}</strong></td>
               <td>{kinds[x.kind]}</td>
               <td>{x.description}</td>
-              <td>{states[x.status]}</td>
+              <td><span className={`badge incident-${x.status}`}>{states[x.status]}</span></td>
               <td>{x.responsible || 'Sin asignar'}</td>
               <td>
                 <button onClick={() => setSelected(x.id)}>Ver expediente</button>

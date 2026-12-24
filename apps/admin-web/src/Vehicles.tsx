@@ -80,7 +80,7 @@ export function Vehicles({ revision, refresh, canOperate }: PageProps) {
                     {v.model} · {v.capacityKg} kg
                   </small>
                 </td>
-                <td>{states[v.status]}</td>
+                <td><span className={`badge vehicle-${v.status}`}>{states[v.status]}</span></td>
                 <td>{v.odometerKm} km</td>
                 <td>{couriers.data?.find((c) => c.vehicleId === v.id)?.name ?? 'Sin asignar'}</td>
                 <td>
@@ -92,8 +92,10 @@ export function Vehicles({ revision, refresh, canOperate }: PageProps) {
                   </small>
                 </td>
                 <td>
-                  <button onClick={() => setSelected(v.id)}>Historial y gastos</button>
-                  {canOperate && <button onClick={() => setEdit(v)}>Editar</button>}
+                  <div className="record-actions">
+                    <button className="text-button" onClick={() => setSelected(v.id)}>Historial y gastos</button>
+                    {canOperate && <button onClick={() => setEdit(v)}>Editar</button>}
+                  </div>
                 </td>
               </tr>
             ))}

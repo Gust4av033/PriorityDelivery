@@ -11,6 +11,7 @@ import {
   Form,
   Loading,
   Modal,
+  ModeBadge,
   Table,
   check,
   num,
@@ -101,23 +102,28 @@ export function CatalogPage({
                     ? (x as Customer).business
                       ? 'Empresa'
                       : 'Persona'
-                    : courierStatuses[(x as Courier).status]}
+                    : (
+                        <span className={`badge courier-${(x as Courier).status}`}>
+                          {courierStatuses[(x as Courier).status]}
+                        </span>
+                      )}
                 </td>
                 <td>
                   {customer
                     ? (x as Customer).active
-                      ? 'Activo'
-                      : 'Inactivo'
+                      ? <span className="badge tone-positive">Activo</span>
+                      : <span className="badge">Inactivo</span>
                     : `${(x as Courier).capacityKg} kg · ${(x as Courier).maxConcurrentOrders} pedido(s)`}
                 </td>
                 <td>
-                  {canOperate && <button onClick={() => setEdit(x)}>Editar</button>}
-                  {customer && (
-                    <button onClick={() => setDirectory(x as Customer)}>Detalle e historial</button>
-                  )}
-                  {!customer && (
-                    <button onClick={() => setCourierHistory(x as Courier)}>Servicios e historial</button>
-                  )}
+                  <div className="record-actions">
+                    {customer ? (
+                      <button className="text-button" onClick={() => setDirectory(x as Customer)}>Detalle e historial</button>
+                    ) : (
+                      <button className="text-button" onClick={() => setCourierHistory(x as Courier)}>Servicios e historial</button>
+                    )}
+                    {canOperate && <button onClick={() => setEdit(x)}>Editar</button>}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -280,10 +286,10 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
       <div className="section-toolbar">
         <p className="muted">Cada confirmación debe caber dentro de un horario de trabajo, sin bloqueos.</p>
         {canOperate && (
-          <div>
+          <div className="toolbar-actions">
             <button className="primary" onClick={() => setOpen(true)}>
               + Horario o bloqueo
-            </button>{' '}
+            </button>
             <button onClick={() => setRecurring(true)}>Crear horario recurrente</button>
           </div>
         )}
@@ -296,7 +302,7 @@ export function Availability({ revision, refresh, canOperate }: PageProps) {
           <Table headers={['Repartidor', 'Inicio', 'Fin', 'Tipo', 'Descripción', 'Estado', '']}>
             {slots.data.map((x) => (
               <tr key={x.id}>
-                <td>{couriers.data?.find((c) => c.id === x.courierId)?.name ?? '—'}</td>
+                <td><strong>{couriers.data?.find((c) => c.id === x.courierId)?.name ?? '—'}</strong></td>
                 <td>{date(x.start)}</td>
                 <td>{date(x.end)}</td>
                 <td>
@@ -796,9 +802,9 @@ export function Tariffs({ revision, refresh, isAdmin }: PageProps) {
                 const price = current.rules.modes[mode];
                 return (
                   <tr key={mode}>
-                    <td>{modes[mode]}</td>
-                    <td>{money(price.base)}</td>
-                    <td>{money(price.perKm)}</td>
+                    <td><ModeBadge mode={mode} /></td>
+                    <td className="amount">{money(price.base)}</td>
+                    <td className="amount">{money(price.perKm)}</td>
                   </tr>
                 );
               })}
@@ -1066,8 +1072,8 @@ export function Coverage({ revision, refresh, isAdmin }: PageProps) {
                 <td>
                   {z.startHour}:00 – {z.endHour}:00
                 </td>
-                <td>{z.modes.map((m) => modes[m]).join(', ')}</td>
-                <td>{z.active ? 'Activa' : 'Inactiva'}</td>
+                <td><div className="record-badges">{z.modes.map((mode) => <ModeBadge key={mode} mode={mode} />)}</div></td>
+                <td><span className={`badge${z.active ? ' tone-positive' : ''}`}>{z.active ? 'Activa' : 'Inactiva'}</span></td>
                 <td>{isAdmin && <button onClick={() => setEdit(z)}>Editar</button>}</td>
               </tr>
             ))}
@@ -1195,6 +1201,7 @@ export function Finance({ revision, refresh, isAdmin }: PageProps) {
       </p>
       <ErrorBox message={error} />
       <section className="panel">
+        <div className="panel-heading"><h2>Libro de movimientos</h2></div>
         {loading && !data ? (
           <Loading />
         ) : data?.length ? (
@@ -1204,7 +1211,7 @@ export function Finance({ revision, refresh, isAdmin }: PageProps) {
                 <td>{date(x.occurredAt)}</td>
                 <td>{{ Income: 'Ingreso', Cost: 'Costo', Refund: 'Reembolso' }[x.kind]}</td>
                 <td>{x.description}</td>
-                <td className="mono">{money(x.signedAmount)}</td>
+                <td className="amount">{money(x.signedAmount)}</td>
                 <td className="mono">{x.orderId ?? 'General'}</td>
                 <td>
                   {x.reversesEntryId
@@ -1359,7 +1366,7 @@ export function Users({ revision, refresh, user }: { revision: number; refresh: 
   return (
     <>
       <ErrorBox message={error} />
-      <div className="detail-grid">
+      <div>
         <section className="panel">
           <div className="section-toolbar">
             <h2>Accesos internos</h2>
@@ -1381,12 +1388,12 @@ export function Users({ revision, refresh, user }: { revision: number; refresh: 
             <Table headers={['Correo', 'Rol', 'Estado', 'Acciones']}>
               {data.items.map((x) => (
                 <tr key={x.id}>
-                  <td>{x.email}</td>
+                  <td><strong>{x.email}</strong></td>
                   <td>
                     {{ Admin: 'Administrador', Dispatcher: 'Operador', Reader: 'Consulta' }[x.role] ?? x.role}
                   </td>
                   <td>
-                    {x.active ? 'Activo' : 'Desactivado'}
+                    <span className={`badge${x.active ? ' tone-positive' : ''}`}>{x.active ? 'Activo' : 'Desactivado'}</span>
                     {x.temporarilyLockedUntil && (
                       <small>Bloqueo temporal · {date(x.temporarilyLockedUntil)}</small>
                     )}

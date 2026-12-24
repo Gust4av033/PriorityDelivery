@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
-import { api, date, money, refreshCsrf } from './api';
-import { Empty, ErrorBox, Field, Form, Loading, Table, useData, val } from './components';
+import { api, refreshCsrf } from './api';
+import { ErrorBox, Field, Form, Loading, val } from './components';
 import { Orders } from './Orders';
 import { Vehicles } from './Vehicles';
 import { Incidents } from './Incidents';
@@ -9,7 +9,8 @@ import { LegalDocuments } from './Legal';
 import { TrackingDevices, Notifications } from './Tracking';
 import { CatalogPage, Availability, Tariffs, Coverage, Finance, Audit, Users } from './Management';
 import { AccountSecurityDialog } from './AccountSecurity';
-import { modes, type Dashboard, type User } from './types';
+import { Overview } from './Overview';
+import type { Status, User } from './types';
 
 type Page =
   | 'dashboard'
@@ -27,42 +28,83 @@ type Page =
   | 'finance'
   | 'audit'
   | 'users';
-const pages: { id: Page; label: string; icon: string; group: string; admin?: boolean }[] = [
-  { id: 'dashboard', label: 'Resumen', icon: '◫', group: 'OPERACIÓN' },
-  { id: 'orders', label: 'Pedidos', icon: '▣', group: 'OPERACIÓN' },
-  { id: 'customers', label: 'Clientes', icon: '◎', group: 'OPERACIÓN' },
-  { id: 'couriers', label: 'Repartidores', icon: '↗', group: 'OPERACIÓN' },
-  { id: 'vehicles', label: 'Vehículos', icon: '▱', group: 'OPERACIÓN' },
-  { id: 'incidents', label: 'Incidencias', icon: '!', group: 'OPERACIÓN' },
-  { id: 'tracking', label: 'Dispositivos GPS', icon: '⌖', group: 'OPERACIÓN' },
-  { id: 'notifications', label: 'Avisos', icon: '◉', group: 'OPERACIÓN' },
-  { id: 'availability', label: 'Disponibilidad', icon: '◷', group: 'OPERACIÓN' },
-  { id: 'tariffs', label: 'Tarifas', icon: '≡', group: 'ADMINISTRACIÓN' },
-  { id: 'coverage', label: 'Cobertura', icon: '◇', group: 'ADMINISTRACIÓN' },
-  { id: 'finance', label: 'Finanzas', icon: '$', group: 'ADMINISTRACIÓN' },
-  { id: 'legal', label: 'Documentos legales', icon: '§', group: 'ADMINISTRACIÓN' },
-  { id: 'audit', label: 'Auditoría', icon: '⊙', group: 'ADMINISTRACIÓN', admin: true },
-  { id: 'users', label: 'Accesos', icon: '⚿', group: 'ADMINISTRACIÓN', admin: true },
+const groups = ['Operación', 'Recursos', 'Administración'] as const;
+const pages: { id: Page; label: string; icon: string; group: (typeof groups)[number]; admin?: boolean }[] = [
+  { id: 'dashboard', label: 'Resumen', icon: '◫', group: 'Operación' },
+  { id: 'orders', label: 'Pedidos', icon: '▣', group: 'Operación' },
+  { id: 'incidents', label: 'Incidencias', icon: '!', group: 'Operación' },
+  { id: 'notifications', label: 'Avisos', icon: '◉', group: 'Operación' },
+  { id: 'customers', label: 'Clientes', icon: '◎', group: 'Recursos' },
+  { id: 'couriers', label: 'Repartidores', icon: '↗', group: 'Recursos' },
+  { id: 'availability', label: 'Disponibilidad', icon: '◷', group: 'Recursos' },
+  { id: 'vehicles', label: 'Vehículos', icon: '▱', group: 'Recursos' },
+  { id: 'tracking', label: 'Dispositivos GPS', icon: '⌖', group: 'Recursos' },
+  { id: 'tariffs', label: 'Tarifas', icon: '≡', group: 'Administración' },
+  { id: 'coverage', label: 'Cobertura', icon: '◇', group: 'Administración' },
+  { id: 'finance', label: 'Finanzas', icon: '$', group: 'Administración' },
+  { id: 'legal', label: 'Documentos legales', icon: '§', group: 'Administración' },
+  { id: 'audit', label: 'Auditoría', icon: '⊙', group: 'Administración', admin: true },
+  { id: 'users', label: 'Accesos', icon: '⚿', group: 'Administración', admin: true },
 ];
+
+function Brand() {
+  return (
+    <>
+      <span className="brand-mark" aria-hidden="true">
+        P<span>↗</span>
+      </span>
+      <span className="brand-name">
+        Priority<span>Delivery</span>
+      </span>
+    </>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>();
   const [page, setPage] = useState<Page>('dashboard');
   const [revision, setRevision] = useState(0);
-  const [theme, setTheme] = useState(() => localStorage.getItem('priority.theme') ?? 'light');
+  const [theme, setTheme] = useState(() => (localStorage.getItem('priority.theme') === 'dark' ? 'dark' : 'light'));
   const [menu, setMenu] = useState(false);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [live, setLive] = useState(false);
   const [sessionError, setSessionError] = useState('');
   const [openOrderId, setOpenOrderId] = useState<string>();
+  const [initialOrderStatus, setInitialOrderStatus] = useState<Status>();
   const [accountSecurityOpen, setAccountSecurityOpen] = useState(false);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const menuClose = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const menuOpen = mobile && menu;
   const refresh = () => setRevision((x) => x + 1);
+  function closeMenu() {
+    setMenu(false);
+    window.requestAnimationFrame(() => menuToggle.current?.focus());
+  }
+  const navigate = useCallback((next: Page, status?: Status, orderId?: string) => {
+    setInitialOrderStatus(status);
+    setOpenOrderId(orderId);
+    setPage(next);
+    setMenu(false);
+    window.requestAnimationFrame(() => {
+      if (!main.current) return;
+      main.current.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }, []);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)');
-    const update = () => setMobile(query.matches);
+    const update = () => {
+      setMobile(query.matches);
+      if (!query.matches) setMenu(false);
+    };
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
+  useEffect(() => {
+    if (menuOpen) menuClose.current?.focus();
+  }, [menuOpen]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('priority.theme', theme);
@@ -74,7 +116,11 @@ export default function App() {
         setUser(null);
         if (e.status !== 401) setSessionError(e.message);
       });
-    const expired = () => setUser(null);
+    const expired = () => {
+      setUser(null);
+      setMenu(false);
+      setAccountSecurityOpen(false);
+    };
     window.addEventListener('session-expired', expired);
     return () => window.removeEventListener('session-expired', expired);
   }, []);
@@ -110,13 +156,10 @@ export default function App() {
     };
   }, [user]);
   useEffect(() => {
-    const onOpen = (event: Event) => {
-      setOpenOrderId((event as CustomEvent<string>).detail);
-      setPage('orders');
-    };
+    const onOpen = (event: Event) => navigate('orders', undefined, (event as CustomEvent<string>).detail);
     window.addEventListener('open-order', onOpen);
     return () => window.removeEventListener('open-order', onOpen);
-  }, []);
+  }, [navigate]);
   async function login(f: FormData) {
     await refreshCsrf();
     const result = await api<{ twoFactorRequired?: boolean }>('/auth/login', {
@@ -142,6 +185,17 @@ export default function App() {
     setTwoFactorRequired(false);
     setSessionError('');
   }
+  const themeToggle = (
+    <button
+      type="button"
+      className="icon-button"
+      onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+      aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
+      title={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
+    >
+      <span aria-hidden="true">{theme === 'light' ? '◐' : '☼'}</span>
+    </button>
+  );
   if (user === undefined)
     return (
       <main className="login">
@@ -151,57 +205,50 @@ export default function App() {
   if (!user)
     return (
       <main className="login">
-        <div className="login-brand">
-          <div className="brand-mark">
-            P<span>↗</span>
+        <div className="login-theme">{themeToggle}</div>
+        <div className="login-layout">
+          <div className="login-intro">
+            <div className="brand">
+              <Brand />
+            </div>
+            <p className="login-statement">Prioridad, disponibilidad y capacidad de respuesta.</p>
+            <p className="login-meta">Uso interno · Horarios de El Salvador · USD</p>
           </div>
-          <span>
-            PRIORITY
-            <br />
-            <b>DELIVERY</b>
-          </span>
-        </div>
-        <section className="login-card">
-          <p className="eyebrow">CENTRO DE OPERACIONES</p>
-          <h1>
-            Todo comienza
-            <br />
-            con una prioridad.
-          </h1>
-          <p className="muted">Accede a tu espacio de administración.</p>
-          <ErrorBox message={sessionError} />
-          {!twoFactorRequired ? (
-            <Form onSubmit={login} label="Iniciar sesión">
-              <Field label="Correo electrónico">
-                <input name="email" type="email" autoComplete="username" required />
-              </Field>
-              <Field label="Contraseña">
-                <input name="password" type="password" autoComplete="current-password" required />
-              </Field>
-            </Form>
-          ) : (
-            <>
-              <p className="muted">Confirma el código temporal de tu aplicación autenticadora.</p>
-              <Form onSubmit={verifyTwoFactor} label="Verificar autenticador">
-                <Field label="Código del autenticador para iniciar sesión">
-                  <input
-                    name="code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    required
-                    autoComplete="one-time-code"
-                  />
+          <section className="login-card">
+            <h1>{twoFactorRequired ? 'Verifica tu identidad' : 'Acceso administrativo'}</h1>
+            {!twoFactorRequired && <p className="muted">Ingresa con tu cuenta de Priority Delivery.</p>}
+            <ErrorBox message={sessionError} />
+            {!twoFactorRequired ? (
+              <Form onSubmit={login} label="Iniciar sesión">
+                <Field label="Correo electrónico">
+                  <input name="email" type="email" autoComplete="username" required />
+                </Field>
+                <Field label="Contraseña">
+                  <input name="password" type="password" autoComplete="current-password" required />
                 </Field>
               </Form>
-              <button type="button" onClick={() => setTwoFactorRequired(false)}>
-                Volver al ingreso
-              </button>
-            </>
-          )}
-          <p className="fine">Acceso interno · Solicitudes 24/7, confirmación sujeta a disponibilidad.</p>
-        </section>
-        <p className="login-footer">SAN SALVADOR · USD · AMERICA/EL_SALVADOR</p>
+            ) : (
+              <>
+                <p className="muted">Confirma el código temporal de tu aplicación autenticadora.</p>
+                <Form onSubmit={verifyTwoFactor} label="Verificar autenticador">
+                  <Field label="Código del autenticador para iniciar sesión">
+                    <input
+                      name="code"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      autoComplete="one-time-code"
+                    />
+                  </Field>
+                </Form>
+                <button type="button" onClick={() => setTwoFactorRequired(false)}>
+                  Volver al ingreso
+                </button>
+              </>
+            )}
+          </section>
+        </div>
       </main>
     );
   const isAdmin = user.roles.includes('Admin');
@@ -210,39 +257,42 @@ export default function App() {
   const selected = pages.find((x) => x.id === page)!;
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main">
+      <a className="skip-link" href="#main" tabIndex={menuOpen ? -1 : undefined}>
         Ir al contenido
       </a>
-      {mobile && menu && (
-        <button className="nav-backdrop" aria-label="Cerrar navegación" onClick={() => setMenu(false)} />
-      )}
+      {menuOpen && <div className="nav-backdrop" aria-hidden="true" onClick={closeMenu} />}
       <aside
-        className={`sidebar ${menu ? 'open' : ''}`}
-        inert={mobile && !menu}
-        aria-hidden={mobile && !menu}
+        id="admin-sidebar"
+        className={`sidebar${menuOpen ? ' open' : ''}`}
+        inert={mobile && !menuOpen}
+        aria-hidden={mobile && !menuOpen}
+        onKeyDown={(event) => {
+          if (menuOpen && event.key === 'Escape' && !event.defaultPrevented) closeMenu();
+        }}
       >
-        <a
-          className="brand"
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            setPage('dashboard');
-          }}
-        >
-          <div className="brand-mark">
-            P<span>↗</span>
-          </div>
-          <span>
-            PRIORITY
-            <br />
-            <b>DELIVERY</b>
-          </span>
-        </a>
-        <div className="workspace-label">
-          OPERACIONES INTERNAS <span>01</span>
+        <div className="sidebar-head">
+          <a
+            className="brand"
+            href="#"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('dashboard');
+            }}
+          >
+            <Brand />
+          </a>
+          <button
+            ref={menuClose}
+            type="button"
+            className="icon-button menu-close"
+            aria-label="Cerrar navegación"
+            onClick={closeMenu}
+          >
+            ×
+          </button>
         </div>
         <nav aria-label="Navegación principal">
-          {['OPERACIÓN', 'ADMINISTRACIÓN'].map((group) => (
+          {groups.map((group) => (
             <div key={group}>
               <p className="nav-group">{group}</p>
               {pages
@@ -252,10 +302,7 @@ export default function App() {
                     key={p.id}
                     aria-current={page === p.id ? 'page' : undefined}
                     className={page === p.id ? 'selected' : ''}
-                    onClick={() => {
-                      setPage(p.id);
-                      setMenu(false);
-                    }}
+                    onClick={() => navigate(p.id)}
                   >
                     <span aria-hidden="true">{p.icon}</span>
                     {p.label}
@@ -265,17 +312,12 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="priority-note">
-            Prioridad.
-            <br />
-            Disponibilidad.
-            <br />
-            Capacidad de respuesta.
-          </div>
           <div className="account">
-            <div className="avatar">{user.email[0].toUpperCase()}</div>
-            <div>
-              <strong>{user.email}</strong>
+            <div className="avatar" aria-hidden="true">
+              {user.email[0].toUpperCase()}
+            </div>
+            <div className="account-identity">
+              <strong title={user.email}>{user.email}</strong>
               <small>{isAdmin ? 'Administrador' : canOperate ? 'Operador' : 'Consulta'}</small>
             </div>
             <button
@@ -295,6 +337,7 @@ export default function App() {
                   await api('/auth/logout', {});
                   setUser(null);
                   setPage('dashboard');
+                  setMenu(false);
                 } catch (e) {
                   setSessionError((e as Error).message);
                 }
@@ -305,55 +348,55 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <div className="main-shell">
+      <div className="main-shell" inert={menuOpen}>
         <header className="topbar">
           <button
             className="icon-button menu-toggle"
-            onClick={() => setMenu(!menu)}
+            ref={menuToggle}
+            onClick={() => setMenu(true)}
             aria-label="Mostrar navegación"
-            aria-expanded={menu}
+            aria-expanded={menuOpen}
+            aria-controls="admin-sidebar"
           >
             ☰
           </button>
-          <span>
-            Espacio de trabajo <span className="crumb">/</span> <strong>{selected.label}</strong>
-          </span>
+          <div className="breadcrumb">
+            <span>{selected.group}</span>
+            <span aria-hidden="true" className="crumb">/</span>
+            <strong>{selected.label}</strong>
+          </div>
           <div className="top-actions">
-            <span className="live">
-              <i className={live ? 'online' : ''} />
-              {live ? 'En tiempo real' : 'Actualización cada minuto'}
+            <span className={`live${live ? ' online' : ''}`}>
+              <i aria-hidden="true" />
+              {live ? 'En tiempo real' : 'Cada minuto'}
             </span>
-            <button
-              className="icon-button"
-              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-              aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
-            >
-              {theme === 'light' ? '◐' : '☼'}
-            </button>
-            <button className="icon-button" aria-label="Actualizar datos" onClick={refresh}>
-              ↻
+            {themeToggle}
+            <button className="icon-button" aria-label="Actualizar datos" title="Actualizar datos" onClick={refresh}>
+              <span aria-hidden="true">↻</span>
             </button>
           </div>
         </header>
-        <main id="main">
+        <main id="main" ref={main} tabIndex={-1}>
           <ErrorBox message={sessionError} />
           <div className="page-heading">
-            <div>
-              <p className="eyebrow">PRIORITY DELIVERY / {selected.group}</p>
-              <h1>{selected.label === 'Resumen' ? 'Vista general' : selected.label}</h1>
-              <p className="muted">
-                {page === 'dashboard'
-                  ? 'La operación, en un solo lugar.'
-                  : page === 'orders'
-                    ? 'Cada solicitud, desde el primer contacto hasta la entrega.'
-                    : 'Control y trazabilidad para cada decisión.'}
-              </p>
-            </div>
-            <span className="environment">FASE 1 · USO INTERNO</span>
+            <h1>{page === 'dashboard' ? 'Vista general' : selected.label}</h1>
+            {page === 'dashboard' && <span className="muted">Horarios de El Salvador · USD</span>}
           </div>
-          {page === 'dashboard' && <Overview {...props} />}
+          {page === 'dashboard' && (
+            <Overview
+              revision={revision}
+              onOrders={(status) => navigate('orders', status)}
+              onAvailability={() => navigate('availability')}
+              onOrder={(id) => navigate('orders', undefined, id)}
+            />
+          )}
           {page === 'orders' && (
-            <Orders {...props} initialOrderId={openOrderId} onOrderOpened={() => setOpenOrderId(undefined)} />
+            <Orders
+              {...props}
+              initialStatus={initialOrderStatus}
+              initialOrderId={openOrderId}
+              onOrderOpened={() => setOpenOrderId(undefined)}
+            />
           )}
           {(page === 'customers' || page === 'couriers') && <CatalogPage key={page} kind={page} {...props} />}
           {page === 'availability' && <Availability {...props} />}
@@ -368,8 +411,8 @@ export default function App() {
           {page === 'audit' && <Audit {...props} />}
           {page === 'users' && isAdmin && <Users revision={revision} refresh={refresh} user={user} />}
           <footer className="page-footer">
-            <span>PRIORITY DELIVERY</span>
-            <span>Horarios en El Salvador · Importes en USD</span>
+            <span>Priority Delivery · Uso interno</span>
+            {page !== 'dashboard' && <span>Horarios de El Salvador · USD</span>}
           </footer>
         </main>
       </div>
@@ -381,141 +424,10 @@ export default function App() {
             setAccountSecurityOpen(false);
             setPage('dashboard');
             setUser(null);
+            setMenu(false);
           }}
         />
       )}
     </div>
-  );
-}
-function Overview({ revision }: { revision: number }) {
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const range = new URLSearchParams();
-  if (from) range.set('from', new Date(`${from}T00:00:00-06:00`).toISOString());
-  if (to) range.set('to', new Date(`${to}T23:59:00-06:00`).toISOString());
-  const query = range.toString();
-  const { data: d, error, loading } = useData<Dashboard>(`/dashboard${query ? `?${query}` : ''}`, revision);
-  if (!d)
-    return (
-      <>
-        <ErrorBox message={error} />
-        {loading && <Loading />}
-      </>
-    );
-  const max = Math.max(1, ...d.demandByHour.map((h) => h.count));
-  return (
-    <>
-      <div className="section-toolbar">
-        <div className="filters">
-          <Field label="Desde">
-            <input
-              aria-label="Dashboard desde"
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </Field>
-          <Field label="Hasta">
-            <input
-              aria-label="Dashboard hasta"
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </Field>
-        </div>
-        <span className="muted">
-          {from || to ? `${from || 'Inicio'} – ${to || 'Hoy'}` : 'Últimos 30 días'}
-        </span>
-        <a className="button" href={`/api/reports/orders.csv${query ? `?${query}` : ''}`}>
-          ↓ Exportar pedidos
-        </a>
-      </div>
-      <ErrorBox message={error} />
-      <div className="metrics">
-        {[
-          ['Ingresos registrados', money(d.income), 'Cobros registrados en el período'],
-          ['Margen operativo', money(d.margin), `${money(d.costs)} costos · ${money(d.refunds)} reembolsos`],
-          ['Pedidos recibidos', d.totalOrders, `${d.activeOrders} servicios activos en total`],
-          [
-            'Cumplimiento de entrega',
-            d.delivered ? `${Math.round((d.onTime / d.delivered) * 100)}%` : '—',
-            d.delivered ? `${d.onTime} de ${d.delivered} dentro de ventana` : 'Sin entregas para evaluar',
-          ],
-        ].map(([label, value, note]) => (
-          <section className="metric" key={label}>
-            <span>{label}</span>
-            <strong>{value}</strong>
-            <small>{note}</small>
-          </section>
-        ))}
-      </div>
-      <div className="dashboard-grid">
-        <section className="panel">
-          <div className="panel-heading">
-            <h2>Demanda por horario</h2>
-            <span className="muted">Hora local</span>
-          </div>
-          <div
-            className="chart"
-            role="img"
-            aria-label={d.demandByHour.map((x) => `${x.hour} horas: ${x.count} solicitudes`).join('; ')}
-          >
-            {d.demandByHour.map((h) => (
-              <div className="bar-column" key={h.hour}>
-                <div className="bar-track">
-                  <div
-                    className="bar"
-                    style={{ height: `${(h.count / max) * 100}%` }}
-                    title={`${h.hour}:00 · ${h.count} solicitudes`}
-                  />
-                </div>
-                <span>{h.hour % 3 === 0 ? `${h.hour}h` : ''}</span>
-              </div>
-            ))}
-          </div>
-          <p className="fine">Solicitudes recibidas. La recepción permanece abierta 24/7.</p>
-        </section>
-        <section className="panel operational">
-          <h2>Pulso de la operación</h2>
-          <div>
-            <span>Repartidores disponibles</span>
-            <strong>{d.availableCouriers}</strong>
-          </div>
-          <div>
-            <span>Pedidos con incidencias</span>
-            <strong>{d.incidents}</strong>
-          </div>
-          <div>
-            <span>Solicitudes perdidas</span>
-            <strong>{d.lostRequests}</strong>
-          </div>
-          <p className="fine">
-            La disponibilidad declarada se valida junto a horarios, carga y compromisos al confirmar.
-          </p>
-        </section>
-      </div>
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>Solicitudes recientes</h2>
-          <span className="muted">{d.totalOrders} en el período</span>
-        </div>
-        {d.recentOrders.length ? (
-          <Table headers={['Pedido', 'Destinatario', 'Modalidad', 'Recibido', 'Precio aceptado']}>
-            {d.recentOrders.map((o) => (
-              <tr key={o.id}>
-                <td className="mono">{o.reference}</td>
-                <td>{o.recipientName}</td>
-                <td>{modes[o.mode]}</td>
-                <td>{date(o.createdAt)}</td>
-                <td>{money(o.acceptedTotal)}</td>
-              </tr>
-            ))}
-          </Table>
-        ) : (
-          <Empty>Tu operación empieza aquí. Registra un cliente y crea la primera solicitud interna.</Empty>
-        )}
-      </section>
-    </>
   );
 }

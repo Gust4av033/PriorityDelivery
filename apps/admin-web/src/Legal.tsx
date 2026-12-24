@@ -63,7 +63,7 @@ export function LegalDocuments({ revision, refresh, isAdmin }: PageProps) {
   const [selected, setSelected] = useState<Document>();
   return (
     <>
-      <p className="alert">{notice}</p>
+      <p className="alert warning">{notice}</p>
       <div className="section-toolbar">
         <p>Versiones originales de condiciones y privacidad. Cada cambio crea una versión nueva.</p>
         {isAdmin && (
@@ -82,7 +82,7 @@ export function LegalDocuments({ revision, refresh, isAdmin }: PageProps) {
               <tr key={d.id}>
                 <td>{d.title}</td>
                 <td>{kinds[d.kind]}</td>
-                <td>{d.revision} · Borrador</td>
+                <td>{d.revision} · <span className="badge tone-warning">Borrador</span></td>
                 <td>{date(d.createdAt)}</td>
                 <td>
                   <button onClick={() => setSelected(d)}>Leer documento</button>

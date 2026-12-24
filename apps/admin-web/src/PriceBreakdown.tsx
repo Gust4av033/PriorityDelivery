@@ -11,8 +11,8 @@ import type { PriceResult } from './types';
 export function PriceBreakdown({ price }: { price: PriceResult }) {
   const tax = taxPresentation(price);
   return (
-    <div className="price-breakdown" aria-label="Desglose de precio">
-      <div className="table-scroll">
+    <div className="price-breakdown">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Desglose de precio">
         <table>
           <thead>
             <tr>

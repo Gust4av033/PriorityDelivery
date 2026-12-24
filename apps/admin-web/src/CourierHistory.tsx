@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { date, money } from './api';
-import { Empty, ErrorBox, Loading, Modal, Table, useData } from './components';
-import type { Courier, Order } from './types';
-import { modes, statuses } from './types';
+import { Badge, Empty, ErrorBox, Loading, Modal, ModeBadge, Table, useData } from './components';
+import { courierStatuses, type Courier, type Order } from './types';
 
 export function CourierHistory({ courier, onClose }: { courier: Courier; onClose: () => void }) {
   const [page, setPage] = useState(1);
@@ -11,12 +10,15 @@ export function CourierHistory({ courier, onClose }: { courier: Courier; onClose
   );
   return (
     <Modal title={`Servicios e historial · ${courier.name}`} onClose={onClose}>
-      <p className="muted">Servicios asignados conservados como parte del historial operativo.</p>
+      <div className="courier-summary">
+        <span className={`badge courier-${courier.status}`}>{courierStatuses[courier.status]}</span>
+        <small>{courier.capacityKg} kg · Hasta {courier.maxConcurrentOrders} pedidos simultáneos</small>
+      </div>
       <ErrorBox message={error} />
       {loading && !data ? (
         <Loading />
       ) : data?.items.length ? (
-        <Table headers={['Pedido', 'Cliente', 'Estado', 'Modalidad', 'Creado', 'Precio aceptado']}>
+        <Table label="Servicios asignados" headers={['Pedido', 'Cliente', 'Estado', 'Modalidad', 'Creado', 'Precio aceptado']}>
           {data.items.map((order) => (
             <tr key={order.id}>
               <td>
@@ -31,8 +33,8 @@ export function CourierHistory({ courier, onClose }: { courier: Courier; onClose
                 </button>
               </td>
               <td>{order.customerName ?? '—'}</td>
-              <td>{statuses[order.status]}</td>
-              <td>{modes[order.mode]}</td>
+              <td><Badge status={order.status} /></td>
+              <td><ModeBadge mode={order.mode} /></td>
               <td>{date(order.createdAt)}</td>
               <td>{order.acceptedTotal === null ? '—' : money(order.acceptedTotal)}</td>
             </tr>

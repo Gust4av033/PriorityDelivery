@@ -79,9 +79,9 @@ export function TrackingDevices({ revision, refresh, isAdmin }: PageProps) {
           >
             {data.map((d) => (
               <tr key={d.id}>
-                <td>{d.name}</td>
+                <td><strong>{d.name}</strong></td>
                 <td>{d.courierName}</td>
-                <td>{d.active ? 'Activo' : 'Revocado'}</td>
+                <td><span className={`badge${d.active ? ' tone-positive' : ''}`}>{d.active ? 'Activo' : 'Revocado'}</span></td>
                 <td>{date(d.lastReceivedAt)}</td>
                 <td>
                   {d.latitude === null
@@ -213,12 +213,12 @@ export function Notifications({ revision, refresh }: PageProps) {
           {data.items.map((n) => (
             <tr key={n.id}>
               <td>{date(n.createdAt)}</td>
-              <td>{n.reference}</td>
+              <td><strong className="mono">{n.reference}</strong></td>
               <td>{n.message}</td>
               <td>{n.customerRelevant ? 'Cliente y operación' : 'Operación'}</td>
               <td>
                 {n.acknowledged ? (
-                  'Leído'
+                  <span className="badge">Leído</span>
                 ) : (
                   <Form
                     label="Marcar como leído"
@@ -296,6 +296,7 @@ export function OrderTracking({
   }>(`/orders/${order.id}/tracking`, revision);
   const routes = useData<Route[]>(`/orders/${order.id}/routes`, revision);
   const evaluation = useData<Evaluation>(`/orders/${order.id}/route-evaluation`, revision);
+  const gps = tracking.data?.state;
   const effectiveStatus = order.status === 'Incident' ? (order.beforeIncident ?? order.status) : order.status;
   const target = ['Confirmed', 'ToPickup', 'AtPickup'].includes(effectiveStatus)
     ? 'Pickup'
@@ -306,18 +307,19 @@ export function OrderTracking({
     <section className="panel">
       <h2>Seguimiento y rutas</h2>
       <ErrorBox message={tracking.error || routes.error || evaluation.error} />
-      <p>
-        {tracking.data?.configured ? 'Dispositivo configurado' : 'Sin dispositivo GPS activo'} ·{' '}
-        {tracking.data?.state?.lastValidAt
-          ? `Última ubicación válida: ${date(tracking.data.state.lastValidAt)}`
-          : 'Sin ubicación válida recibida'}
-      </p>
-      {tracking.data?.state?.lossRaised && <p className="alert">Se superó el umbral sin ubicación válida.</p>}
-      {tracking.data?.state?.latitude != null && (
-        <p className="mono">
-          {tracking.data.state.latitude.toFixed(6)}, {tracking.data.state.longitude?.toFixed(6)}
-        </p>
+      {tracking.loading && !tracking.data && <Loading />}
+      {tracking.data && (
+        <dl className="tracking-facts">
+          <div><dt>Dispositivo</dt><dd><span className={`badge${tracking.data.configured ? ' tone-positive' : ''}`}>
+            {tracking.data.configured ? 'Configurado' : 'Sin dispositivo GPS activo'}
+          </span></dd></div>
+          <div><dt>Última ubicación válida</dt><dd>{gps?.lastValidAt ? date(gps.lastValidAt) : 'Sin ubicación válida recibida'}</dd></div>
+          {gps?.latitude != null && (
+            <div><dt>Coordenadas</dt><dd className="mono">{gps.latitude.toFixed(6)}, {gps.longitude?.toFixed(6)}</dd></div>
+          )}
+        </dl>
       )}
+      {gps?.lossRaised && <p className="alert warning">Se superó el umbral sin ubicación válida.</p>}
       <p className="fine">
         Una detención no identifica su causa. Los desvíos requieren geometría de ruta planificada. Los avisos
         avanzados son relevantes para Urgente/Emergencia; las incidencias relevantes se conservan en todas las

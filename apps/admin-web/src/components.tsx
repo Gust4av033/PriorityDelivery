@@ -1,6 +1,15 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { api } from './api';
-import { statuses, type Status } from './types';
+import { modes, statuses, type Mode, type Status } from './types';
 
 export function useData<T>(path: string, revision = 0) {
   const [result, setResult] = useState<{
@@ -43,26 +52,35 @@ export function ErrorBox({ message }: { message: string }) {
 export function Empty({ children = 'Aún no hay registros.' }: { children?: ReactNode }) {
   return (
     <div className="empty">
-      <span aria-hidden="true">○</span>
+      <span aria-hidden="true">◫</span>
       <p>{children}</p>
     </div>
   );
 }
 export function Loading() {
   return (
-    <p className="muted" role="status">
+    <p className="loading" role="status">
+      <span aria-hidden="true" />
       Cargando datos…
     </p>
   );
 }
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   const id = useId();
+  const control =
+    hint && isValidElement<{ 'aria-describedby'?: string }>(children)
+      ? cloneElement(children, {
+          'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' '),
+        })
+      : children;
   return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
+    <div className="field">
+      <label>
+        <span>{label}</span>
+        {control}
+      </label>
       {hint && <small id={id}>{hint}</small>}
-    </label>
+    </div>
   );
 }
 export function Form({
@@ -139,23 +157,44 @@ export function Modal({
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className="modal" aria-labelledby={titleId} onCancel={onClose}>
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
-        <button onClick={onClose} aria-label="Cerrar" className="icon-button">
+        <button type="button" onClick={onClose} aria-label="Cerrar" className="icon-button">
           ×
         </button>
       </div>
-      {children}
+      <div className="modal-body">{children}</div>
     </dialog>
   );
 }
 export function Badge({ status }: { status: Status }) {
   return <span className={`badge status-${status}`}>{statuses[status]}</span>;
 }
-export function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
+
+export function ModeBadge({ mode }: { mode: Mode }) {
+  return <span className={`badge mode-${mode}`}>{modes[mode]}</span>;
+}
+
+export function Table({
+  headers,
+  children,
+  label = 'Registros',
+}: {
+  headers: string[];
+  children: ReactNode;
+  label?: string;
+}) {
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
       <table>
         <thead>
           <tr>
