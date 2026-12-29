@@ -26,7 +26,9 @@ public static class ReportingEndpoints
         api.MapGet("/dashboard", async (AppDbContext db, DateTimeOffset? from, DateTimeOffset? to) =>
         {
             var (start, end) = Range(from, to);
-            var orders = await db.Orders.AsNoTracking().Where(x => x.CreatedAt >= start && x.CreatedAt < end).ToListAsync();
+            var orderQuery = db.Orders.AsNoTracking().Where(x => x.CreatedAt >= start && x.CreatedAt < end);
+            var orders = await orderQuery.ToListAsync();
+            var recentOrders = await orderQuery.Include(x => x.Customer).OrderByDescending(x => x.CreatedAt).Take(8).ToListAsync();
             var ledger = await db.Ledger.AsNoTracking().Where(x => x.OccurredAt >= start && x.OccurredAt < end).ToListAsync();
             var income = ledger.Where(x => x.Kind == "Income").Sum(SignedAmount); var costs = ledger.Where(x => x.Kind == "Cost").Sum(SignedAmount); var refunds = ledger.Where(x => x.Kind == "Refund").Sum(SignedAmount);
             var delivered = orders.Where(x => x.Status == OrderStatus.Delivered && x.DeliveryWindowEnd.HasValue).ToArray();
@@ -49,7 +51,7 @@ public static class ReportingEndpoints
                 onTime = delivered.Count(x => x.CompletedAt <= x.DeliveryWindowEnd),
                 availableCouriers = await db.Couriers.CountAsync(x => x.Status == CourierStatus.Available || x.Status == CourierStatus.AvailableOnRoute),
                 demandByHour = Enumerable.Range(0, 24).Select(h => new { hour = h, count = orders.Count(x => TimeZoneInfo.ConvertTime(x.CreatedAt, Pricing.Zone).Hour == h) }),
-                recentOrders = orders.OrderByDescending(x => x.CreatedAt).Take(8).Select(Views.Order)
+                recentOrders = recentOrders.Select(Views.Order)
             };
         });
         api.MapGet("/reports/orders.csv", async (AppDbContext db, DateTimeOffset? from, DateTimeOffset? to) =>

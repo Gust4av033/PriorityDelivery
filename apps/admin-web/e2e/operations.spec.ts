@@ -160,6 +160,9 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await expect(dialog.getByLabel('Contenido', { exact: true })).toHaveValue('Documentos de prueba');
   await dialog.getByRole('button', { name: 'Crear solicitud', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Información del servicio' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Etapas del servicio' }).locator('[aria-current="step"]'),
+  ).toContainText('Solicitud');
   expect(requestKeys).toHaveLength(2);
   expect(requestKeys[0]).toBeTruthy();
   expect(requestKeys[1]).toBe(requestKeys[0]);
@@ -374,7 +377,8 @@ test('crea cliente y pedido con persistencia real, cotiza y cambia estado', asyn
   await expect(noticeRow).not.toBeVisible();
   expect(errors).toEqual([]);
 });
-test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({ page }) => {
+test('modos claro y oscuro, resumen por período, tarifario y pantalla móvil', async ({ page }) => {
+  test.setTimeout(90000);
   for (const label of [
     'Clientes',
     'Repartidores',
@@ -397,7 +401,74 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
   }
   await page.getByRole('button', { name: 'Resumen', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Demanda por horario', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Hoy', exact: true }).click();
+  await expect(page.getByLabel('Dashboard desde')).not.toHaveValue('');
+  await expect(page.getByLabel('Dashboard hasta')).not.toHaveValue('');
+  await page.getByRole('button', { name: 'Últimos 30 días', exact: true }).click();
+  await expect(page.getByLabel('Dashboard desde')).toHaveValue('');
+  await expect(page.getByLabel('Dashboard hasta')).toHaveValue('');
+  await page.getByRole('button', { name: 'Últimos 7 días', exact: true }).click();
+  await expect(page.getByLabel('Dashboard desde')).not.toHaveValue('');
+  await page.getByRole('button', { name: 'Últimos 30 días', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Pulso de la operación', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Exportar pedidos', exact: true }),
+  ).toHaveAttribute('href', '/api/reports/orders.csv');
   await page.screenshot({ path: 'test-results/dashboard-light.png', fullPage: true });
+
+  await page.getByRole('button', { name: 'Tarifas', exact: true }).click();
+  await expect(page.locator('.tariff-mode')).toHaveCount(4);
+  for (const label of ['Estándar', 'Express', 'Urgente', 'Emergencia']) {
+    await expect(page.locator('.tariff-modes')).toContainText(label);
+  }
+  const pricesTab = page.getByRole('button', { name: 'Precios y recargos', exact: true });
+  const guideTab = page.getByRole('button', { name: 'Cómo se calcula', exact: true });
+  const limitsTab = page.getByRole('button', { name: 'Límites de carga', exact: true });
+  const opsTab = page.getByRole('button', { name: 'Operación y GPS', exact: true });
+  await expect(pricesTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.tariff-surcharges')).toContainText(
+    'Tasa de impuesto configurada sobre el subtotal',
+  );
+  await page.screenshot({ path: 'test-results/tariffs-prices.png', fullPage: true });
+  await limitsTab.click();
+  await expect(page.getByRole('heading', { name: 'Peso y dimensiones por envío', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Topes de valor declarado', exact: true })).toBeVisible();
+  await expect(page.locator('.tariff-view')).toHaveCount(0);
+  await opsTab.click();
+  await expect(page.getByRole('heading', { name: 'Ventanas y márgenes de ETA', exact: true })).toBeVisible();
+  await expect(page.locator('.tariff-pair')).toContainText('Intervalo máximo entre muestras GPS continuas');
+  await page.getByRole('button', { name: /^Historial \(/ }).click();
+  await expect(page.getByRole('heading', { name: 'Historial de versiones', exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Base Estándar / Urgente', exact: true })).toBeVisible();
+  await expect(page.getByRole('row').nth(1)).toBeVisible();
+  await guideTab.click();
+  await expect(page.getByRole('heading', { name: 'Cómo se calcula cada cotización', exact: true })).toBeVisible();
+  await expect(page.getByText('Paso 1 · Base por modalidad', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Ver todo', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Cómo se calcula cada cotización', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Historial de versiones', exact: true })).toBeVisible();
+  await expect(page.locator('.tariff-mode')).toHaveCount(4);
+  await page.screenshot({ path: 'test-results/tariffs-all.png', fullPage: true });
+  await page.getByRole('button', { name: '+ Nueva versión', exact: true }).click();
+  const tariffDialog = page.getByRole('dialog');
+  await expect(tariffDialog.getByLabel('Nombre de la versión', { exact: true })).toBeVisible();
+  await expect(tariffDialog.locator('input[type="number"]')).toHaveCount(39);
+  await expect(tariffDialog.getByLabel('Tarifa base (USD)', { exact: true })).toHaveCount(4);
+  await expect(tariffDialog.getByLabel('Km adicional (USD/km)', { exact: true })).toHaveCount(4);
+  await expect(
+    tariffDialog.getByLabel('Retorno interdepartamental imputable (USD/km)', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    tariffDialog.getByLabel('Tasa de impuesto configurada sobre el subtotal (decimal 0–1)', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    tariffDialog.getByLabel('Intervalo máximo entre muestras GPS continuas (s (5–120))', { exact: true }),
+  ).toBeVisible();
+  await tariffDialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(tariffDialog).not.toBeVisible();
+
+  await page.getByRole('button', { name: 'Resumen', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Demanda por horario', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Activar modo oscuro' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.screenshot({ path: 'test-results/dashboard-dark.png', fullPage: true });
@@ -406,8 +477,21 @@ test('modos claro y oscuro, navegación de módulos y pantalla móvil', async ({
   await page.getByRole('button', { name: 'Pedidos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pedidos', exact: true })).toBeVisible();
   await expect(page.locator('aside')).toHaveAttribute('aria-hidden', 'true');
+  const pendingChip = page.getByRole('button', { name: 'Pendiente de confirmación', exact: true });
+  await pendingChip.click();
+  await expect(pendingChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Filtrar por estado')).toHaveValue('PendingConfirmation');
+  await page.getByRole('button', { name: 'Todos', exact: true }).click();
+  await expect(page.getByLabel('Filtrar por estado')).toHaveValue('');
+  await expect(page.locator('.order-metrics')).toContainText('Urgentes / Emergencia en vista');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/orders-mobile.png', fullPage: true });
+  await page.getByRole('button', { name: 'Mostrar navegación' }).click();
+  await page.getByRole('button', { name: 'Tarifas', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tarifas', exact: true })).toBeVisible();
+  await expect(page.locator('.tariff-mode')).toHaveCount(4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/tariffs-mobile.png', fullPage: true });
 });
 
 test('administra roles y baja de accesos desde el panel', async ({ page }) => {

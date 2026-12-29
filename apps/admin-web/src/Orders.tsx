@@ -36,6 +36,7 @@ import {
 } from './types';
 
 const modePriority: Record<Mode, number> = { Standard: 0, Express: 1, Urgent: 2, Emergency: 3 };
+const quickStatuses = ['InTransit', 'PendingConfirmation', 'Incident', 'Delivered'] as const;
 
 export function Orders(props: PageProps & {
   initialStatus?: Status;
@@ -65,9 +66,16 @@ export function Orders(props: PageProps & {
   const orders = data?.items.filter((order) => !mode || order.mode === mode) ?? [];
   if (sort === 'priority') orders.sort((a, b) => modePriority[b.mode] - modePriority[a.mode]);
   if (sort === 'oldest') orders.reverse();
+  function filterByStatus(value: string) {
+    setStatus(value);
+    setPage(1);
+  }
 
   function focusOrderSurface() {
-    window.requestAnimationFrame(() => document.getElementById('order-surface')?.focus());
+    window.requestAnimationFrame(() => {
+      document.getElementById('order-surface')?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
   }
   function openOrder(id: string) {
     setSelected(id);
@@ -106,10 +114,7 @@ export function Orders(props: PageProps & {
             <select
               aria-label="Filtrar por estado"
               value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => filterByStatus(e.target.value)}
             >
               <option value="">Todos los estados</option>
               {Object.entries(statuses).map(([value, label]) => (
@@ -125,6 +130,22 @@ export function Orders(props: PageProps & {
         )}
       </div>
       <ErrorBox message={error} />
+      <div className="chip-group" role="group" aria-label="Filtros rápidos de pedidos">
+        <button type="button" aria-pressed={!status} onClick={() => filterByStatus('')}>Todos</button>
+        {quickStatuses.map((value) => (
+          <button type="button" key={value} aria-pressed={status === value} onClick={() => filterByStatus(value)}>
+            {statuses[value]}
+          </button>
+        ))}
+      </div>
+      {data && (
+        <dl className="order-metrics" aria-label="Resumen de pedidos">
+          <div><dt>Resultados</dt><dd>{data.total}</dd></div>
+          <div><dt>Urgentes / Emergencia en vista</dt><dd>{orders.filter((o) => o.mode === 'Urgent' || o.mode === 'Emergency').length}</dd></div>
+          <div><dt>En incidencia en vista</dt><dd>{orders.filter((o) => o.status === 'Incident').length}</dd></div>
+          <div><dt>Con precio aceptado en vista</dt><dd>{orders.filter((o) => o.acceptedQuoteId).length}</dd></div>
+        </dl>
+      )}
       <section className="panel order-list" aria-labelledby="order-list-title">
         <div className="panel-heading order-list-head">
           <div>
@@ -157,9 +178,10 @@ export function Orders(props: PageProps & {
             headers={[
               'Pedido',
               'Cliente / destinatario',
-              'Modalidad',
-              'Estado',
-              'Total aceptado',
+               'Modalidad',
+               'Estado',
+               'Repartidor',
+               'Total aceptado',
               'Recibido',
             ]}
           >
@@ -180,6 +202,7 @@ export function Orders(props: PageProps & {
                 <td>
                   <Badge status={o.status} />
                 </td>
+                <td>{o.courierName ?? 'Sin asignar'}</td>
                 <td className="amount">{money(o.acceptedTotal)}</td>
                 <td>
                   <time dateTime={o.createdAt}>{date(o.createdAt)}</time>
@@ -631,6 +654,14 @@ const orderSections = [
   ['order-incidents', 'Incidencias'],
   ['order-measurements', 'Mediciones'],
 ] as const;
+const orderStages: { label: string; states: Status[] }[] = [
+  { label: 'Solicitud', states: ['Requested'] },
+  { label: 'Cotización', states: ['Quoted', 'PendingConfirmation', 'Scheduled'] },
+  { label: 'Confirmado', states: ['Confirmed'] },
+  { label: 'Recolección', states: ['ToPickup', 'AtPickup', 'Collected'] },
+  { label: 'En tránsito', states: ['InTransit', 'AtDelivery'] },
+  { label: 'Entregado', states: ['Delivered'] },
+];
 
 function OrderDetail({
   id,
@@ -654,6 +685,12 @@ function OrderDetail({
     );
   const o = d.order;
   const quote = d.quotes.find((q) => q.id === (o.acceptedQuoteId ?? o.currentQuoteId));
+  const stage = orderStages.findIndex(({ states }) => states.includes(o.status));
+  const reached = stage >= 0 ? stage : orderStages.reduce(
+    (last, { states }, index) =>
+      d.history.some(({ from, to }) => states.includes(from) || states.includes(to)) ? index : last,
+    -1,
+  );
   const activeTariffs = tariffs.data?.filter((t) => t.isActive) ?? [];
   const terminal = ['Delivered', 'Returned', 'Cancelled'].includes(o.status);
   const sections = orderSections.filter(([target]) => target !== 'order-actions' || (canOperate && !terminal));
@@ -671,21 +708,39 @@ function OrderDetail({
       : (nextStates[o.status] ?? []);
   return (
     <div id="order-surface" tabIndex={-1}>
-      <div className="order-heading panel">
-        <button className="text-button" onClick={onBack}>
+      <div className="section-toolbar">
+        <button onClick={onBack}>
           <span aria-hidden="true">←</span> Volver a pedidos
         </button>
-        <div className="order-title">
-          <div>
-            <h2>{o.reference}</h2>
-            <small>Versión {o.version} · Recibido {date(o.createdAt)}</small>
-          </div>
-          <div className="record-badges">
-            <ModeBadge mode={o.mode} />
-            <Badge status={o.status} />
-          </div>
-        </div>
       </div>
+      <section className="order-heading panel" aria-labelledby="order-detail-title">
+        <div className="panel-heading">
+          <div className="record-badges">
+            <h2 className="mono" id="order-detail-title">{o.reference}</h2>
+            <Badge status={o.status} />
+            <ModeBadge mode={o.mode} />
+          </div>
+          {o.acceptedTotal !== null && <span className="badge tone-positive">Aceptado: {money(o.acceptedTotal)}</span>}
+        </div>
+        <small>Versión {o.version} · Recibido {date(o.createdAt)}</small>
+        <dl className="order-parties">
+          <div><dt>Cliente</dt><dd>{o.customerName ?? '—'}</dd></div>
+          <div><dt>Destinatario</dt><dd>{o.recipientName}</dd></div>
+          <div><dt>Repartidor</dt><dd>{o.courierName ?? 'Sin asignar'}</dd></div>
+        </dl>
+        <ol className="order-stages" aria-label="Etapas del servicio">
+          {orderStages.map(({ label }, index) => {
+            const current = stage === index && o.status !== 'Delivered';
+            const passed =
+              index < reached || (stage === -1 && index === reached) || (stage === index && o.status === 'Delivered');
+            return (
+              <li key={label} aria-current={current ? 'step' : undefined} className={passed ? 'passed' : undefined}>
+                <span aria-hidden="true">{passed ? '✓' : index + 1}</span> {label}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
       <nav className="order-jump" aria-label="Secciones del pedido">
         {sections.map(([target, label]) => (
           <button

@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { date, money } from './api';
-import { Badge, Empty, ErrorBox, Field, Loading, ModeBadge, useData } from './components';
+import { date, localInput, money } from './api';
+import { Badge, Empty, ErrorBox, Field, Loading, ModeBadge, Table, useData } from './components';
 import type { Dashboard, Status } from './types';
+
+const periods = [[30, 'Últimos 30 días'], [1, 'Hoy'], [7, 'Últimos 7 días']] as const;
+const dayMs = 86_400_000;
 
 export function Overview({
   revision,
@@ -16,135 +19,133 @@ export function Overview({
 }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [period, setPeriod] = useState<number | null>(30);
   const range = new URLSearchParams();
   if (from) range.set('from', new Date(`${from}T00:00:00-06:00`).toISOString());
-  if (to) range.set('to', new Date(`${to}T23:59:00-06:00`).toISOString());
+  if (to) range.set('to', new Date(Date.parse(`${to}T00:00:00-06:00`) + dayMs).toISOString());
   const query = range.size ? `?${range}` : '';
   const { data, error, loading } = useData<Dashboard>(`/dashboard${query}`, revision);
-  const max = Math.max(1, ...(data?.demandByHour.map(({ count }) => count) ?? []));
+  const peak = data?.demandByHour.reduce<{ hour: number; count: number } | undefined>(
+    (highest, hour) => !highest || hour.count > highest.count ? hour : highest, undefined,
+  );
+  const onTime = data?.delivered ? Math.round((data.onTime / data.delivered) * 100) : null;
+
+  function selectPeriod(days: number) {
+    const now = Date.now();
+    setPeriod(days);
+    setFrom(days === 30 ? '' : localInput(new Date(now - (days - 1) * dayMs).toISOString()).slice(0, 10));
+    setTo(days === 30 ? '' : localInput(new Date(now).toISOString()).slice(0, 10));
+  }
 
   return (
     <>
-      <section className="panel operation-summary" aria-labelledby="operation-title">
-        <div className="panel-heading">
-          <h2 id="operation-title">Operación actual</h2>
-          <button className="primary" onClick={() => onOrders('PendingConfirmation')}>
-            Revisar confirmaciones <span aria-hidden="true">↗</span>
-          </button>
+      <div className="section-toolbar report-toolbar">
+        <div className="chip-group" role="group" aria-label="Período del resumen">
+          {periods.map(([days, label]) => (
+            <button type="button" key={days} aria-pressed={period === days} onClick={() => selectPeriod(days)}>
+              {label}
+            </button>
+          ))}
         </div>
-        <div className="operation-grid">
-          <div className="operation-stat">
-            <span className="operation-icon" aria-hidden="true">▣</span>
-            <div>
-              <span>Pedidos activos</span>
-              <strong>{data?.activeOrders ?? '—'}</strong>
-              <button className="text-button" onClick={() => onOrders()}>Consultar pedidos <span aria-hidden="true">↗</span></button>
-            </div>
-          </div>
-          <div className="operation-stat">
-            <span className="operation-icon available" aria-hidden="true">◷</span>
-            <div>
-              <span>Repartidores disponibles</span>
-              <strong>{data?.availableCouriers ?? '—'}</strong>
-              <button className="text-button" onClick={onAvailability}>Consultar horarios <span aria-hidden="true">↗</span></button>
-            </div>
-          </div>
+        <div className="filters report-filters">
+          <Field label="Desde">
+            <input aria-label="Dashboard desde" type="date" value={from} onChange={(e) => {
+              setFrom(e.target.value);
+              setPeriod(null);
+            }} />
+          </Field>
+          <Field label="Hasta">
+            <input aria-label="Dashboard hasta" type="date" value={to} onChange={(e) => {
+              setTo(e.target.value);
+              setPeriod(null);
+            }} />
+          </Field>
+          <a className="button" href={`/api/reports/orders.csv${query}`}>
+            <span aria-hidden="true">↓</span> Exportar pedidos
+          </a>
         </div>
-        <p className="fine operation-note">
-          La disponibilidad declarada se valida junto con el horario, la carga y los compromisos al confirmar.
-        </p>
-      </section>
-
-      <section aria-labelledby="period-title">
-        <div className="section-toolbar report-toolbar">
-          <div>
-            <h2 id="period-title">Actividad del período</h2>
-            <small>{from || to ? 'Intervalo personalizado' : 'Últimos 30 días'}</small>
-          </div>
-          <div className="filters report-filters">
-            <Field label="Desde">
-              <input aria-label="Dashboard desde" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </Field>
-            <Field label="Hasta">
-              <input aria-label="Dashboard hasta" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-            </Field>
-            <a className="button" href={`/api/reports/orders.csv${query}`}>
-              <span aria-hidden="true">↓</span> Exportar pedidos
-            </a>
-          </div>
-        </div>
-        <ErrorBox message={error} />
-        {loading && !data && <Loading />}
-        {data && (
-          <>
-            <div className="dashboard-grid">
-              <section className="panel recent-panel">
-                <div className="panel-heading"><h2>Solicitudes recientes</h2></div>
-                {data.recentOrders.length ? (
-                  <ul className="recent-orders">
-                    {data.recentOrders.map((order) => (
-                      <li key={order.id}>
-                        <div className="recent-identity">
-                          <button className="text-button mono" onClick={() => onOrder(order.id)}>{order.reference}</button>
-                          <small>{order.recipientName}</small>
-                        </div>
-                        <div className="record-badges"><ModeBadge mode={order.mode} /><Badge status={order.status} /></div>
-                        <div className="recent-meta">
-                          <small>{date(order.createdAt)}</small>
-                          <small>Precio aceptado {money(order.acceptedTotal)}</small>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <Empty>No se registraron solicitudes en el período.</Empty>
-                )}
-              </section>
-              <div className="dashboard-side">
-                <section className="panel demand-panel">
-                  <div className="panel-heading"><h2>Demanda por horario</h2><small>Hora local</small></div>
-                  {data.totalOrders ? (
-                    <div
-                      className="chart"
-                      role="img"
-                      aria-label={data.demandByHour.map(({ hour, count }) => `${hour}:00, ${count} solicitudes`).join('. ')}
-                    >
-                      {data.demandByHour.map(({ hour, count }) => (
-                        <div className="bar-column" key={hour} title={`${hour}:00 · ${count} solicitudes`}>
-                          <div className="bar-track"><div className="bar" style={{ height: `${(count / max) * 100}%` }} /></div>
-                          <span>{hour % 4 === 0 ? `${hour}h` : ''}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : <Empty>Sin demanda registrada en el período.</Empty>}
-                </section>
-                <section className="panel period-panel">
-                  <h2>Resultados operativos</h2>
-                  <dl className="period-list">
-                    <div><dt>Pedidos recibidos</dt><dd>{data.totalOrders}</dd></div>
-                    <div><dt>Pedidos con incidencias</dt><dd className={data.incidents ? 'count-attention' : undefined}>{data.incidents}</dd></div>
-                    <div><dt>Solicitudes perdidas</dt><dd>{data.lostRequests}</dd></div>
-                    <div>
-                      <dt>Entregas dentro de ventana</dt>
-                      <dd>{data.delivered ? `${Math.round((data.onTime / data.delivered) * 100)}%` : '—'}</dd>
-                    </div>
-                  </dl>
-                  <small>{data.delivered ? `${data.onTime} de ${data.delivered} entregas evaluadas` : 'Sin entregas para evaluar'}</small>
-                </section>
-              </div>
-            </div>
-            <section className="panel finance-summary">
-              <h2>Resultados financieros</h2>
-              <dl>
-                <div><dt>Ingresos registrados</dt><dd>{money(data.income)}</dd></div>
-                <div><dt>Costos</dt><dd>{money(data.costs)}</dd></div>
-                <div><dt>Reembolsos</dt><dd>{money(data.refunds)}</dd></div>
-                <div><dt>Margen operativo</dt><dd>{money(data.margin)}</dd></div>
-              </dl>
+      </div>
+      <ErrorBox message={error} />
+      {loading && !data && <Loading />}
+      {data && (
+        <>
+          <div className="dashboard-metrics">
+            <section className="panel dashboard-metric">
+              <h2>Ingresos registrados <span aria-hidden="true">$</span></h2>
+              <strong>{money(data.income)}</strong>
+              <small>Cobros registrados en el período</small>
             </section>
-          </>
-        )}
-      </section>
+            <section className="panel dashboard-metric">
+              <h2>Margen operativo <span aria-hidden="true">≡</span></h2>
+              <strong>{money(data.margin)}</strong>
+              <small>{money(data.costs)} costos · {money(data.refunds)} reembolsos</small>
+            </section>
+            <section className="panel dashboard-metric">
+              <h2>Pedidos recibidos <span aria-hidden="true">▣</span></h2>
+              <strong>{data.totalOrders}</strong>
+              <small>{data.activeOrders} servicios activos en total</small>
+            </section>
+            <section className="panel dashboard-metric">
+              <h2>Cumplimiento de entrega <span aria-hidden="true">◷</span></h2>
+              <strong>{onTime === null ? '—' : `${onTime}%`}</strong>
+              {onTime !== null && <progress aria-label="Cumplimiento de entrega" value={onTime} max={100} />}
+              <small>{data.delivered ? `${data.onTime} de ${data.delivered} dentro de ventana` : 'Sin entregas para evaluar'}</small>
+            </section>
+          </div>
+          <div className="dashboard-grid">
+            <section className="panel demand-panel">
+              <div className="panel-heading">
+                <h2>Demanda por horario</h2>
+                {peak && peak.count > 0 && <span className="badge mode-Express">Pico {peak.hour}:00 ({peak.count})</span>}
+              </div>
+              {peak && peak.count > 0 ? (
+                <div className="chart" role="img"
+                  aria-label={`Hora de El Salvador. ${data.demandByHour.map(({ hour, count }) => `${hour}:00, ${count} solicitudes`).join('. ')}`}>
+                  {data.demandByHour.map(({ hour, count }) => (
+                    <div className="bar-column" key={hour} title={`${hour}:00 · ${count} solicitudes`}>
+                      <div className="bar-track">
+                        <div className={count === peak.count ? 'bar peak' : 'bar'} style={{ height: `${(count / peak.count) * 100}%` }} />
+                      </div>
+                      <span>{hour % 4 === 0 ? `${hour}h` : ''}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : <Empty>Sin demanda registrada en el período.</Empty>}
+            </section>
+            <section className="panel period-panel">
+              <h2>Pulso de la operación</h2>
+              <dl className="period-list">
+                <div><dt><button className="text-button" onClick={onAvailability}>Repartidores disponibles</button></dt><dd>{data.availableCouriers}</dd></div>
+                <div><dt>Pedidos con incidencias</dt><dd>{data.incidents}</dd></div>
+                <div><dt>Solicitudes perdidas</dt><dd>{data.lostRequests}</dd></div>
+              </dl>
+              <button className="text-button" onClick={() => onOrders('PendingConfirmation')}>Revisar confirmaciones <span aria-hidden="true">↗</span></button>
+            </section>
+          </div>
+          <section className="panel recent-panel">
+            <div className="panel-heading">
+              <h2>Solicitudes recientes</h2>
+              <button className="text-button" onClick={() => onOrders()}>Ver listado completo <span aria-hidden="true">→</span></button>
+            </div>
+            {data.recentOrders.length ? (
+              <Table label="Solicitudes recientes" headers={['Pedido', 'Cliente / destinatario', 'Modalidad', 'Estado', 'Total aceptado']}>
+                {data.recentOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td>
+                      <button className="text-button mono" onClick={() => onOrder(order.id)}>{order.reference}</button>
+                      <small>{date(order.createdAt)}</small>
+                    </td>
+                    <td><strong>{order.customerName ?? '—'}</strong><small>{order.recipientName}</small></td>
+                    <td><ModeBadge mode={order.mode} /></td>
+                    <td><Badge status={order.status} /></td>
+                    <td className="amount">{money(order.acceptedTotal)}</td>
+                  </tr>
+                ))}
+              </Table>
+            ) : <Empty>No se registraron solicitudes en el período.</Empty>}
+          </section>
+        </>
+      )}
     </>
   );
 }

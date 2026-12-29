@@ -29,6 +29,11 @@ type Page =
   | 'audit'
   | 'users';
 const groups = ['Operación', 'Recursos', 'Administración'] as const;
+const descriptions: Partial<Record<Page, string>> = {
+  dashboard: 'Pulso operativo, cumplimiento de ventanas y demanda por horario.',
+  orders: 'Cada solicitud desde su cotización hasta la custodia, entrega y cierre.',
+  tariffs: 'Versiones tarifarias, recargos comerciales, límites de carga y umbrales GPS.',
+};
 const pages: { id: Page; label: string; icon: string; group: (typeof groups)[number]; admin?: boolean }[] = [
   { id: 'dashboard', label: 'Resumen', icon: '◫', group: 'Operación' },
   { id: 'orders', label: 'Pedidos', icon: '▣', group: 'Operación' },
@@ -188,12 +193,13 @@ export default function App() {
   const themeToggle = (
     <button
       type="button"
-      className="icon-button"
+      className="theme-toggle"
       onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
       aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
       title={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
     >
-      <span aria-hidden="true">{theme === 'light' ? '◐' : '☼'}</span>
+      <span aria-hidden="true">{theme === 'light' ? '☾' : '☼'}</span>
+      <span>{theme === 'light' ? 'Modo oscuro' : 'Modo claro'}</span>
     </button>
   );
   if (user === undefined)
@@ -291,6 +297,10 @@ export default function App() {
             ×
           </button>
         </div>
+        <div className="workspace-label">
+          <span>Operaciones internas</span>
+          <span>SV</span>
+        </div>
         <nav aria-label="Navegación principal">
           {groups.map((group) => (
             <div key={group}>
@@ -358,14 +368,15 @@ export default function App() {
             aria-expanded={menuOpen}
             aria-controls="admin-sidebar"
           >
-            ☰
+            <span aria-hidden="true">☰</span> Menú
           </button>
           <div className="breadcrumb">
-            <span>{selected.group}</span>
+            <span>Espacio de trabajo</span>
             <span aria-hidden="true" className="crumb">/</span>
             <strong>{selected.label}</strong>
           </div>
           <div className="top-actions">
+            <span className="workspace-region">America/El_Salvador · USD</span>
             <span className={`live${live ? ' online' : ''}`}>
               <i aria-hidden="true" />
               {live ? 'En tiempo real' : 'Cada minuto'}
@@ -379,8 +390,9 @@ export default function App() {
         <main id="main" ref={main} tabIndex={-1}>
           <ErrorBox message={sessionError} />
           <div className="page-heading">
+            <p className="eyebrow">Priority Delivery / {selected.group}</p>
             <h1>{page === 'dashboard' ? 'Vista general' : selected.label}</h1>
-            {page === 'dashboard' && <span className="muted">Horarios de El Salvador · USD</span>}
+            {descriptions[page] && <p className="muted">{descriptions[page]}</p>}
           </div>
           {page === 'dashboard' && (
             <Overview
@@ -412,7 +424,7 @@ export default function App() {
           {page === 'users' && isAdmin && <Users revision={revision} refresh={refresh} user={user} />}
           <footer className="page-footer">
             <span>Priority Delivery · Uso interno</span>
-            {page !== 'dashboard' && <span>Horarios de El Salvador · USD</span>}
+            <span>Horarios de El Salvador · USD</span>
           </footer>
         </main>
       </div>
